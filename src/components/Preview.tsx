@@ -1,4 +1,4 @@
-import { unprojectAxes, projectAxes } from '../core/axes';
+import { axisTick, unprojectAxes, projectAxes } from '../core/axes';
 import { pickAxisCoordinate } from '../core/axisActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cardinalGuide, extraGuideAngles, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
@@ -159,7 +159,7 @@ export function Preview({ lang }: { lang: Lang }) {
         const near=s.axes.points.map(q=>{const v=toPx(st,toUnits(s,projectAxes(q.at,s.axes!)));return {q,dist:Math.hypot(v.x-p.x,v.y-p.y)*Math.hypot(matrix.a,matrix.b)};}).filter(q=>q.dist<10).sort((a,b)=>a.dist-b.dist);
         if(near.length>1&&Math.abs(near[0].dist-near[1].dist)<2)throw new Error('These points overlap in this view. Change the front view or enter coordinates.');
         const at=near[0]?.q.at??unprojectAxes(local,s.axes,t.plane,t.level);
-        const q={...at};if(s.axes.grid&&!near.length){q.x=Math.round(q.x/s.axes.step)*s.axes.step;q.y=Math.round(q.y/s.axes.step)*s.axes.step;}
+        const q={...at};if(s.axes.grid&&!near.length){const sx=axisTick(s.axes,'x').spacing,sy=axisTick(s.axes,'y').spacing;q.x=Math.round(q.x/sx)*sx;q.y=Math.round(q.y/sy)*sy;}
         pickAxisCoordinate(q);
       }catch(error){st.notify('error',(error as Error).message);}return;
     }

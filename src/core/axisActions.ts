@@ -38,7 +38,7 @@ function buildFunction(s:ShapeInstance,id:string,input:FunctionInput,fallbackLab
   const item:AxisFunction={id,expr,dashed:input.dashed??false,arrows:input.arrows??false,showLabel:input.showLabel??false,label:(input.label??'').trim()||fallbackLabel};
   if(input.from!==undefined)item.from=input.from;if(input.to!==undefined)item.to=input.to;
   if(item.from!==undefined&&item.to!==undefined&&!(item.from<item.to))throw new Error('The domain start must be smaller than its end.');
-  if(!curveGeometry(item,s.params).length)throw new Error('This function has no visible part inside the current axis ranges and domain. Expand the ranges or change the expression.');
+  if(!curveGeometry(item,s.params,s.axes).length)throw new Error('This function has no visible part inside the current axis ranges and domain. Expand the ranges or change the expression.');
   return item;
 }
 export function addAxisFunction(id:string,input:FunctionInput){const s=axisShape(id),a=s.axes!;patchAxes(id,{functions:[...a.functions??[],buildFunction(s,uid(),input,nextFunctionLabel(a))]});}

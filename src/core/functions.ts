@@ -1,4 +1,16 @@
-import type { AxisFunction, ShapeInstance, Vec } from './types';
+import type { AxesSettings, AxisFunction, ShapeInstance, Vec } from './types';
+function tickOf(a: AxesSettings | undefined, key: 'x' | 'y') {
+  const t = a?.axisTicks?.[key];
+  const spacing = t?.spacing && t.spacing > 0 ? t.spacing : a?.step && a.step > 0 ? a.step : 1;
+  const steps = t?.steps && t.steps > 0 ? t.steps : a?.numberStep && a.numberStep > 0 ? a.numberStep : spacing;
+  return { spacing, steps };
+}
+function unitX(a: AxesSettings | undefined) {
+  if (!a || !(a.tickUnit ?? '').trim()) return 1;
+  if (a.tickUnitOn !== undefined && !a.tickUnitOn.includes('x')) return 1;
+  const raw = (a.tickUnit ?? '').trim().toLowerCase().replace(/^\\/, '');
+  return raw === 'pi' || raw === 'π' ? Math.PI : 1;
+}
 
 /**
  * Safe math-expression engine for y = f(x). No eval / Function: a tokenizer and a
@@ -268,15 +280,20 @@ export function compiled(expr: string): Compiled {
   return c;
 }
 
-/** Visible pieces of the curve in axis coordinates (math units). */
-export function curveGeometry(fnDef: AxisFunction, params: Record<string, number>): CurvePiece[] {
+/** Visible pieces of the curve in axis coordinates (geometry). Domain `from`/`to` are tick values. */
+export function curveGeometry(fnDef: AxisFunction, params: Record<string, number>, axes?: AxesSettings): CurvePiece[] {
+  const tx = tickOf(axes, 'x'), ty = tickOf(axes, 'y'), ux = unitX(axes);
   const r: Rect = { xMin: params.xMin, xMax: params.xMax, yMin: params.yMin, yMax: params.yMax };
-  const x0 = Math.max(r.xMin, fnDef.from ?? -Infinity), x1 = Math.min(r.xMax, fnDef.to ?? Infinity);
+  const toGeo = (tick: number) => tick * tx.spacing / tx.steps;
+  const x0 = Math.max(r.xMin, fnDef.from !== undefined ? toGeo(fnDef.from) : -Infinity);
+  const x1 = Math.min(r.xMax, fnDef.to !== undefined ? toGeo(fnDef.to) : Infinity);
   if (!(x1 > x0)) return [];
-  const key = [fnDef.expr, x0, x1, r.yMin, r.yMax].join('|');
+  const key = [fnDef.expr, x0, x1, r.yMin, r.yMax, tx.spacing, tx.steps, ty.spacing, ty.steps, ux].join('|');
   const hit = cache.get(key);
   if (hit) return hit;
-  const pieces = clipPolylines(sampleCurve(compiled(fnDef.expr).fn, x0, x1, r.yMin, r.yMax), r);
+  const raw = compiled(fnDef.expr).fn;
+  const fn = (geoX: number) => raw(geoX * tx.steps / tx.spacing * ux) * ty.spacing / ty.steps;
+  const pieces = clipPolylines(sampleCurve(fn, x0, x1, r.yMin, r.yMax), r);
   // a curve running on to the left/right edge of the axes (not cut short by its own domain) also leaves the axes
   for (const c of pieces) {
     if (x0 === r.xMin && c.pts[0].x === x0) c.startClipped = true;

@@ -223,15 +223,22 @@ export interface AxisPoint {id:string;name:string;at:AxisCoord;showName:boolean;
 export interface AxisLine {id:string;kind:'line'|'vector';a:string;b:string;dashed:boolean}
 export interface AxisPlane {id:string;points:[string,string,string,string]}
 export type AxisRay = 'x+' | 'x-' | 'y+' | 'y-' | 'z+' | 'z-';
+export type AxisKey = 'x' | 'y' | 'z';
+/** Geometric gap between ticks (`spacing`) and the number written on each tick (`steps`). */
+export interface AxisTickScale { spacing: number; steps: number }
 export interface AxesSettings {
   dimension:2|3; grid:boolean; numbers:boolean; step:number; showZero?:boolean;
   /** Arabic image only: write negative numbers with the sign after the digits (٥−) instead of before (−٥). Defaults on. */
   minusRight?:boolean;
   /** Optional unit drawn after each tick number. `pi` / `\pi` render as π; other LaTeX names render as their symbol. Empty = plain numbers. */
   tickUnit?:string;
-  /** Spacing between numbered labels. Defaults to `step`. */
+  /** Axes that show `tickUnit`. Omitted = every axis (older files). */
+  tickUnitOn?:AxisKey[];
+  /** Per-axis tick geometry and labels. Missing keys fall back to `step` / `numberStep`. */
+  axisTicks?:Partial<Record<AxisKey, AxisTickScale>>;
+  /** @deprecated Use `axisTicks[].steps`. Kept so older projects still load. */
   numberStep?:number;
-  /** First numbered value after the origin (e.g. 0.5 then 1). Defaults to `numberStep`. */
+  /** @deprecated First-after-zero is always one step. Kept so older projects still load. */
   numberStart?:number;
   /** Scale of axis numbers relative to the figure labels. 1 = default. */
   numberSize?:number;

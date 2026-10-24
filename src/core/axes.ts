@@ -1,20 +1,40 @@
 import { validateEquations } from './axisEquations';
 import { validateFunctions } from './functions';
 export { equationGeometry } from './axisEquations';
-import type { AxisCoord, AxisRay, AxesSettings, ShapeInstance, Vec } from './types';
+import type { AxisCoord, AxisKey, AxisRay, AxesSettings, ShapeInstance, Vec } from './types';
 import type { ShapeDef } from './shapes2d';
 export const AXIS_KEYS=['x','y','z'] as const;
-export type AxisKey=typeof AXIS_KEYS[number];
+export type { AxisKey };
 export function defaultAxes(dimension:2|3):AxesSettings{return {dimension,grid:false,numbers:true,showZero:true,minusRight:true,tickUnit:'',equations:[],step:1,front:'yz',depthDirection:'down-left',points:[],lines:[],planes:[]};}
 export const AXIS_RAYS:AxisRay[]=['x+','x-','y+','y-','z+','z-'];
-export function axisNumberStep(a:AxesSettings){return a.numberStep&&a.numberStep>0?a.numberStep:a.step;}
-export function axisNumberStart(a:AxesSettings){return a.numberStart&&a.numberStart>0?a.numberStart:axisNumberStep(a);}
+export function axisTick(a:AxesSettings,key:AxisKey){
+  const t=a.axisTicks?.[key];
+  const spacing=t?.spacing&&t.spacing>0?t.spacing:a.step;
+  const steps=t?.steps&&t.steps>0?t.steps:(a.numberStep&&a.numberStep>0?a.numberStep:a.step);
+  return {spacing,steps};
+}
+export function axisNumberStep(a:AxesSettings,key:AxisKey='x'){return axisTick(a,key).steps;}
+export function axisNumberStart(a:AxesSettings,key:AxisKey='x'){return axisTick(a,key).steps;}
 export function axisNumberSize(a:AxesSettings){return a.numberSize&&a.numberSize>0?a.numberSize:1;}
-export function axisNumberValues(min:number,max:number,start:number,step:number){
-  const out:number[]=[];
-  for(let v=start;v<=max+1e-8;v+=step)out.push(Number(v.toFixed(10)));
-  for(let v=-start;v>=min-1e-8;v-=step)out.push(Number(v.toFixed(10)));
+export function axisTickMarks(min:number,max:number,spacing:number,steps:number){
+  const out:{geo:number;value:number}[]=[];
+  for(let k=1;k*spacing<=max+1e-8;k++)out.push({geo:Number((k*spacing).toFixed(10)),value:Number((k*steps).toFixed(10))});
+  for(let k=1;k*spacing<=-min+1e-8;k++)out.push({geo:Number((-k*spacing).toFixed(10)),value:Number((-k*steps).toFixed(10))});
   return out;
+}
+export function axisNumberValues(min:number,max:number,start:number,step:number){
+  return axisTickMarks(min,max,start,step).map(t=>t.value);
+}
+export function axisUsesTickUnit(a:AxesSettings,key:AxisKey){
+  if(!(a.tickUnit??'').trim())return false;
+  const on=a.tickUnitOn;
+  if(on===undefined)return true;
+  return on.includes(key);
+}
+export function axisUnitMultiplier(a:AxesSettings,key:AxisKey){
+  if(!axisUsesTickUnit(a,key))return 1;
+  const raw=(a.tickUnit??'').trim().toLowerCase().replace(/^\\/,'');
+  return raw==='pi'||raw==='π'?Math.PI:1;
 }
 export function axisRayHidden(a:AxesSettings,key:string,value:number){
   if(!(a.numbers&&value))return true;
@@ -58,15 +78,23 @@ export function validateAxes(s:Pick<ShapeInstance,'params'|'axes'|'defId'>):void
   if(a.showZero!==undefined&&typeof a.showZero!=='boolean')throw new Error('Invalid origin visibility.');
   if(a.minusRight!==undefined&&typeof a.minusRight!=='boolean')throw new Error('Invalid negative-sign setting.');
   if(a.tickUnit!==undefined&&(typeof a.tickUnit!=='string'||a.tickUnit.length>40))throw new Error('Tick unit must be a short symbol, such as pi or \\theta.');
-  if(a.numberStep!==undefined&&(!Number.isFinite(a.numberStep)||a.numberStep<=0||a.numberStep>2000))throw new Error('Number spacing must be greater than zero and at most 2000.');
-  if(a.numberStart!==undefined&&(!Number.isFinite(a.numberStart)||a.numberStart<=0||a.numberStart>2000))throw new Error('The first number after zero must be greater than zero and at most 2000.');
+  if(a.tickUnitOn!==undefined&&(!Array.isArray(a.tickUnitOn)||a.tickUnitOn.some(k=>!AXIS_KEYS.slice(0,a.dimension).includes(k))||new Set(a.tickUnitOn).size!==a.tickUnitOn.length))throw new Error('Tick unit must apply to X, Y or Z.');
+  if(a.axisTicks!==undefined){
+    if(!a.axisTicks||typeof a.axisTicks!=='object')throw new Error('Invalid axis tick settings.');
+    for(const key of AXIS_KEYS){
+      const t=a.axisTicks[key];if(t===undefined)continue;
+      if(!t||!Number.isFinite(t.spacing)||t.spacing<=0||t.spacing>2000||!Number.isFinite(t.steps)||t.steps<=0||t.steps>2000)throw new Error(`${key.toUpperCase()} spacing and steps must be greater than zero and at most 2000.`);
+    }
+  }
+  if(a.numberStep!==undefined&&(!Number.isFinite(a.numberStep)||a.numberStep<=0||a.numberStep>2000))throw new Error('Tick steps must be greater than zero and at most 2000.');
+  if(a.numberStart!==undefined&&(!Number.isFinite(a.numberStart)||a.numberStart<=0||a.numberStart>2000))throw new Error('Tick steps must be greater than zero and at most 2000.');
   if(a.numberSize!==undefined&&(!Number.isFinite(a.numberSize)||a.numberSize<0.3||a.numberSize>4))throw new Error('Axis number size must be between 30% and 400%.');
   if(a.hideRays!==undefined&&(!Array.isArray(a.hideRays)||a.hideRays.some(r=>!AXIS_RAYS.includes(r))||new Set(a.hideRays).size!==a.hideRays.length))throw new Error('Invalid hidden-axis numbers.');
-  if(a.numbers&&ranges(s.params,a.dimension).some(r=>(r.max-r.min)/axisNumberStep(a)>200))throw new Error('Too many numbered labels. Increase the number spacing or reduce the range.');
+  if(a.numbers&&ranges(s.params,a.dimension).some(r=>(r.max-r.min)/axisTick(a,r.key).spacing>200))throw new Error('Too many numbered labels. Increase the spacing or reduce the range.');
   validateEquations(s);validateFunctions(s);
   if(typeof a.grid!=='boolean'||typeof a.numbers!=='boolean'||a.dimension===3&&a.grid)throw new Error('Square grids are available only on 2D axes.');
-  if(!Number.isFinite(a.step)||a.step<=0||a.step>2000)throw new Error('Grid / tick step must be greater than zero and at most 2000.');
-  if((a.grid||a.numbers)&&ranges(s.params,a.dimension).some(r=>(r.max-r.min)/a.step>200))throw new Error('Too many grid lines / ticks. Increase the step or reduce the range (maximum 200 intervals per axis).');
+  if(!Number.isFinite(a.step)||a.step<=0||a.step>2000)throw new Error('Tick spacing must be greater than zero and at most 2000.');
+  if((a.grid||a.numbers)&&ranges(s.params,a.dimension).some(r=>(r.max-r.min)/axisTick(a,r.key).spacing>200))throw new Error('Too many grid lines / ticks. Increase the spacing or reduce the range (maximum 200 intervals per axis).');
   if(!['xy','xz','yz'].includes(a.front)||!['down-left','down-right','up-left','up-right'].includes(a.depthDirection))throw new Error('Invalid 3D view.');
   if(![a.points,a.lines,a.planes].every(v=>Array.isArray(v)&&v.length<=200))throw new Error('Maximum 200 points, lines or planes per axes system.');
   const ids=new Set<string>(),names=new Set<string>();for(const entity of [...a.points,...a.lines,...a.planes]){if(!entity||typeof entity.id!=='string'||!entity.id||ids.has(entity.id))throw new Error('Axes item IDs must be unique.');ids.add(entity.id);}

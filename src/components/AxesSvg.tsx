@@ -1,10 +1,10 @@
 import { useId, type ReactElement } from 'react';
 import type { AxisCoord, AxesTool, Lang, SceneData, ShapeInstance, Vec } from '../core/types';
-import { axisNumberSize, axisNumberStart, axisNumberStep, axisNumberValues, axisRayHidden, clipAxisLine, planeOrder, projectAxes, ranges, equationGeometry } from '../core/axes';
+import { axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUnit, clipAxisLine, planeOrder, projectAxes, ranges, equationGeometry } from '../core/axes';
 import { toUnits } from '../core/scene';
 import { toPx } from '../core/world';
 import { labelSize } from '../core/labelSizing';
-import { formatNumber, localizeName, localizeText, renderSymbol, toArabicDigits } from '../core/labels';
+import { formatNumber, localizeFunctionLabel, localizeName, renderSymbol, toArabicDigits } from '../core/labels';
 import { curveGeometry } from '../core/functions';
 import { Txt } from './FigureText';
 export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:SceneData;shape:ShapeInstance;lang:Lang;interactive:boolean;lockAll:boolean;tool?:AxesTool|null}){
@@ -13,10 +13,10 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
   const txt=(key:string,pos:Vec,text:string,size=fs,ltr=false)=>{const n=s.nudgeByLang?.[lang]?.[key]??s.nudge[key];return <Txt key={key} pos={{x:pos.x+(n?.x??0),y:pos.y+(n?.y??0)}} text={text} lang={lang} size={size} interactive={interactive} locked={locked} owner={s.id} shapeId={s.id} labelKey={key} direction={ltr?'ltr':undefined}/>;};
   const minusAfter=lang==='ar'&&a.minusRight!==false;
   const number=(n:number)=>{const abs=formatNumber(Math.abs(n)),digits=lang==='ar'?toArabicDigits(abs):abs;if(n<-1e-8)return minusAfter?digits+'−':(lang==='ar'?'−'+digits:'-'+abs);return lang==='ar'?digits:formatNumber(n);};
-  const tickText=(n:number)=>{const sym=renderSymbol(a.tickUnit??'');if(!sym)return number(n);const abs=Math.abs(n),coef=abs<1e-8?'0':Math.abs(abs-1)<1e-6?'':formatNumber(abs),body=(lang==='ar'?toArabicDigits(coef):coef)+sym;if(n<-1e-8)return minusAfter?body+'−':(lang==='ar'?'−'+body:'-'+body);return body;};
+  const tickText=(n:number,key:'x'|'y'|'z')=>{const sym=axisUsesTickUnit(a,key)?renderSymbol(a.tickUnit??''):'';if(!sym)return number(n);const abs=Math.abs(n),coef=abs<1e-8?'0':Math.abs(abs-1)<1e-6?'':formatNumber(abs),body=(lang==='ar'?toArabicDigits(coef):coef)+sym;if(n<-1e-8)return minusAfter?body+'−':(lang==='ar'?'−'+body:'-'+body);return body;};
   const coord=(p:AxisCoord)=>'('+[p.x,p.y,...a.dimension===3?[p.z]:[]].map(number).join(lang==='ar'?'، ':', ')+')';
   const grid=[],ticks=[],axisLines=[],arrows:ReactElement[]=[],texts=[];const zero={x:0,y:0,z:0},origin=P(zero);
-  const nStep=axisNumberStep(a),nStart=axisNumberStart(a),nScale=axisNumberSize(a);
+  const nScale=axisNumberSize(a);
   const arrowLen=Math.max(11,stroke*3.6),extra=arrowLen+Math.max(10,stroke*3);
   const boundsPts=[...ranges(s.params,a.dimension).flatMap(r=>[P({...zero,[r.key]:r.min}),P({...zero,[r.key]:r.max})]),...a.points.map(p=>P(p.at))];
   const xs=boundsPts.map(p=>p.x),ys=boundsPts.map(p=>p.y);
@@ -29,27 +29,24 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
     if(r.min<0){axisLines.push(<line key={r.key+'-pad'} x1={p.x} y1={p.y} x2={pTip.x+u.x*arrowLen} y2={pTip.y+u.y*arrowLen} stroke="#000" strokeWidth={stroke}/>);head(pTip,{x:-u.x,y:-u.y},r.key+'-');}
     if(r.max>0){axisLines.push(<line key={r.key+'+pad'} x1={q.x} y1={q.y} x2={qTip.x-u.x*arrowLen} y2={qTip.y-u.y*arrowLen} stroke="#000" strokeWidth={stroke}/>);head(qTip,u,r.key+'+');}
     texts.push(txt('axis:'+r.key,{x:qTip.x+u.x*fs*.7,y:qTip.y+u.y*fs*.7},lang==='ar'?({x:'س',y:'ص',z:'ع'}[r.key]):r.key,fs));
-    const intervals=Math.min(201,Math.floor((r.max-r.min)/a.step)+2);
-    if(a.grid||a.numbers)for(let j=0;j<intervals;j++){
-      const value=(Math.ceil(r.min/a.step-1e-8)+j)*a.step;if(value>r.max+1e-8)break;if(Math.abs(value)<1e-8)continue;const at=P({...zero,[r.key]:value});
-      if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',lo=P({...zero,[r.key]:value,[other]:s.params[other+'Min']}),hi=P({...zero,[r.key]:value,[other]:s.params[other+'Max']});grid.push(<line key={r.key+j} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke="#c9d0d5" strokeWidth={stroke*.32}/>);}
-      if(a.numbers)ticks.push(<line key={r.key+'t'+j} data-axis-tick={r.key} x1={at.x-n.x*4} y1={at.y-n.y*4} x2={at.x+n.x*4} y2={at.y+n.y*4} stroke="#000" strokeWidth={stroke*.65}/>);
-    }
-    if(a.numbers){
-      const size=fs*.64*nScale;
-      for(const value of axisNumberValues(r.min,r.max,nStart,nStep)){
-        if(axisRayHidden(a,r.key,value))continue;
-        const at=P({...zero,[r.key]:value});
-        ticks.push(<line key={r.key+'n'+value} data-axis-tick={r.key} x1={at.x-n.x*4} y1={at.y-n.y*4} x2={at.x+n.x*4} y2={at.y+n.y*4} stroke="#000" strokeWidth={stroke*.65}/>);
-        texts.push(txt(`tick:${r.key}:${value}`,(a.dimension===2&&r.key==='y'||a.dimension===3&&r.key==='z')?{x:at.x-(size*.85+5),y:at.y}:{x:at.x,y:at.y+(size*.85+5)},tickText(value),size,true));
+    const scale=axisTick(a,r.key);
+    if(a.grid||a.numbers)for(const mark of axisTickMarks(r.min,r.max,scale.spacing,scale.steps)){
+      const at=P({...zero,[r.key]:mark.geo});
+      if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',lo=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Min']}),hi=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Max']});grid.push(<line key={r.key+mark.geo} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke="#c9d0d5" strokeWidth={stroke*.32}/>);}
+      if(a.numbers){
+        ticks.push(<line key={r.key+'t'+mark.geo} data-axis-tick={r.key} x1={at.x-n.x*4} y1={at.y-n.y*4} x2={at.x+n.x*4} y2={at.y+n.y*4} stroke="#000" strokeWidth={stroke*.65}/>);
+        if(!axisRayHidden(a,r.key,mark.geo)){
+          const size=fs*.64*nScale;
+          texts.push(txt(`tick:${r.key}:${mark.value}`,(a.dimension===2&&r.key==='y'||a.dimension===3&&r.key==='z')?{x:at.x-(size*.85+5),y:at.y}:{x:at.x,y:at.y+(size*.85+5)},tickText(mark.value,r.key),size,true));
+        }
       }
     }
   }
   const curves:ReactElement[]=[];
   for(const f of a.functions??[]){
-    const pieces=curveGeometry(f,s.params);
+    const pieces=curveGeometry(f,s.params,a);
     pieces.forEach((c,i)=>{const d=c.pts.map((p,j)=>{const q=P({x:p.x,y:p.y,z:0});return (j?'L':'M')+q.x.toFixed(2)+','+q.y.toFixed(2);}).join('');curves.push(<path key={f.id+':'+i} data-axis-function={f.id} d={d} fill="none" stroke="#000" strokeWidth={stroke} strokeLinejoin="round" strokeLinecap="round" strokeDasharray={f.dashed?'9 6':undefined} markerStart={f.arrows&&c.startClipped?`url(#${marker})`:undefined} markerEnd={f.arrows&&c.endClipped?`url(#${marker})`:undefined}/>);});
-    if(f.showLabel&&pieces.length){const target=s.params.xMin+(s.params.xMax-s.params.xMin)*.88;let best=pieces[0].pts[0];for(const c of pieces)for(const p of c.pts)if(Math.abs(p.x-target)<Math.abs(best.x-target))best=p;const q=P({x:best.x,y:best.y,z:0});texts.push(txt('axis-fn:'+f.id,{x:q.x+fs*.7,y:q.y-fs*.7},lang==='ar'?localizeText(f.label.replace(/f/g,'د'),'ar',data.style):f.label,fs*.85,true));}
+    if(f.showLabel&&pieces.length){const target=s.params.xMin+(s.params.xMax-s.params.xMin)*.88;let best=pieces[0].pts[0];for(const c of pieces)for(const p of c.pts)if(Math.abs(p.x-target)<Math.abs(best.x-target))best=p;const q=P({x:best.x,y:best.y,z:0});texts.push(txt('axis-fn:'+f.id,{x:q.x+fs*.7,y:q.y-fs*.7},localizeFunctionLabel(f.label,lang,data.style),fs*.85,true));}
   }
   if(a.showZero??a.numbers)texts.push(txt('axis:zero',{x:origin.x-fs*.45,y:origin.y+fs*.55},number(0),fs*.64,true));
   return <g data-axes={a.dimension}>

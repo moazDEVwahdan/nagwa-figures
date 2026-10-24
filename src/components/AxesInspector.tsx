@@ -1,16 +1,16 @@
 import { EquationEditor } from './EquationEditor';
 import { FunctionEditor } from './FunctionEditor';
 import { useEffect, useState } from 'react';
-import { AXIS_KEYS, AXIS_RAYS, PRESETS_2D, PRESETS_3D, axisNumberSize, axisNumberStart, axisNumberStep, presetRanges } from '../core/axes';
+import { AXIS_KEYS, AXIS_RAYS, PRESETS_2D, PRESETS_3D, axisNumberSize, axisTick, presetRanges } from '../core/axes';
 import { addAxisItem, editAxisPoint, parseAxisNumber, patchAxes, removeAxisPoint, startAxisTool } from '../core/axisActions';
 import { useStore } from '../core/store';
-import type { AxisCoord, AxisPoint, AxesSettings, AxesTool, ShapeInstance } from '../core/types';
+import type { AxisCoord, AxisKey, AxisPoint, AxesSettings, AxesTool, ShapeInstance } from '../core/types';
 
 export function AxesInspector({s}:{s:ShapeInstance}){
   const a=s.axes!,keys=AXIS_KEYS.slice(0,a.dimension);
-  const [range,setRange]=useState<Record<string,string>>({}),[step,setStep]=useState('1'),[nStep,setNStep]=useState('1'),[nStart,setNStart]=useState('1'),[nSize,setNSize]=useState('100'),[unit,setUnit]=useState(a.tickUnit??''),[error,setError]=useState('');
+  const [range,setRange]=useState<Record<string,string>>({}),[spacing,setSpacing]=useState('1'),[steps,setSteps]=useState('1'),[applyTo,setApplyTo]=useState<AxisKey|'all'>('all'),[nSize,setNSize]=useState('100'),[unit,setUnit]=useState(a.tickUnit??''),[error,setError]=useState('');
   const [preset,setPreset]=useState('0'),[long,setLong]=useState('8'),[short,setShort]=useState('4');
-  useEffect(()=>{setRange(Object.fromEntries(Object.entries(s.params).map(([k,v])=>[k,String(v)])));setStep(String(a.step));setNStep(String(axisNumberStep(a)));setNStart(String(axisNumberStart(a)));setNSize(String(Math.round(axisNumberSize(a)*100)));setUnit(a.tickUnit??'');},[s.id,s.params,a.step,a.numberStep,a.numberStart,a.numberSize,a.tickUnit]);
+  useEffect(()=>{const t=axisTick(a,applyTo==='all'?'x':applyTo);setRange(Object.fromEntries(Object.entries(s.params).map(([k,v])=>[k,String(v)])));setSpacing(String(t.spacing));setSteps(String(t.steps));setNSize(String(Math.round(axisNumberSize(a)*100)));setUnit(a.tickUnit??'');},[s.id,s.params,a.step,a.axisTicks,a.numberStep,a.numberSize,a.tickUnit,applyTo]);
   const run=(fn:()=>void)=>{try{fn();setError('');useStore.getState().clearNotice();}catch(e){setError((e as Error).message);useStore.getState().notify('error',(e as Error).message);}};
   const patch=(p:Partial<AxesSettings>,fit=false)=>run(()=>patchAxes(s.id,p,undefined,fit));
   const presets=a.dimension===2?PRESETS_2D:[{name:'Equal positive / negative',long:[]},...PRESETS_3D];
@@ -30,15 +30,16 @@ export function AxesInspector({s}:{s:ShapeInstance}){
     <label className="check"><input type="checkbox" checked={a.numbers} onChange={e=>patch({numbers:e.target.checked})} />Numbered axes</label>
     <label className="check"><input type="checkbox" checked={a.minusRight!==false} onChange={e=>patch({minusRight:e.target.checked})} />Arabic: put the minus sign after the number (٥−)</label>
     <label className="check"><input type="checkbox" checked={a.showZero??a.numbers} onChange={e=>patch({showZero:e.target.checked})} />Show origin zero</label><div className="muted small">Unlock labels to drag the zero in either image.</div>
-    <label className="field"><span>Grid / tick step</span><input aria-label="Grid / tick step" value={step} onChange={e=>setStep(e.target.value)} /></label>
-    <div className="fields"><label className="field"><span>Number spacing</span><input aria-label="Number spacing" value={nStep} onChange={e=>setNStep(e.target.value)} /></label><label className="field"><span>First number after 0</span><input aria-label="First number after 0" value={nStart} onChange={e=>setNStart(e.target.value)} /></label></div>
-    <div className="muted small">Tick marks follow the step. Numbers are separate: first after 0 can be 0.5, then spacing 0.5 gives 0.5, 1, 1.5.</div>
+    <div className="fields"><label className="field"><span>Spacing</span><input aria-label="Tick spacing" value={spacing} onChange={e=>setSpacing(e.target.value)} /></label><label className="field"><span>Steps</span><input aria-label="Tick steps" value={steps} onChange={e=>setSteps(e.target.value)} /></label></div>
+    <div className="muted small">Spacing is the gap between tick marks. Steps is the number written on each tick (first after 0, then 2×, 3×, …). The square grid follows the ticks. Apply to one axis or all of them.</div>
+    <div className="chips" role="group" aria-label="Apply ticks to">{(['all',...keys] as const).map(k=>{const on=applyTo===k;return <button key={k} type="button" className={`chip sm ${on?'on':''}`} aria-pressed={on} onClick={()=>setApplyTo(k)}>{k==='all'?'All axes':k.toUpperCase()}</button>;})}</div>
     <label className="slider"><span>Axis number size <b>{nSize}%</b></span><input aria-label="Axis number size" type="range" min="40" max="220" step="5" value={nSize} onChange={e=>setNSize(e.target.value)} /></label>
-    <button className="btn ghost wide" onClick={()=>run(()=>patchAxes(s.id,{step:parseAxisNumber(step,'Step'),numberStep:parseAxisNumber(nStep,'Number spacing'),numberStart:parseAxisNumber(nStart,'First number after 0'),numberSize:parseAxisNumber(nSize,'Axis number size')/100}))}>Apply numbering</button>
+    <button className="btn ghost wide" onClick={()=>run(()=>{const sp=parseAxisNumber(spacing,'Spacing'),st=parseAxisNumber(steps,'Steps');const targets=applyTo==='all'?keys:[applyTo];const axisTicks={...a.axisTicks};for(const k of targets)axisTicks[k]={spacing:sp,steps:st};patchAxes(s.id,{axisTicks,step:axisTick({...a,axisTicks},'x').spacing,numberSize:parseAxisNumber(nSize,'Axis number size')/100});})}>Apply numbering</button>
     <div className="group-title">Hide numbers on</div>
     <div className="chips">{AXIS_RAYS.filter(r=>a.dimension===3||r.startsWith('x')||r.startsWith('y')).map(r=>{const on=a.hideRays?.includes(r);return <button key={r} className={`chip sm ${on?'on':''}`} aria-pressed={!!on} onClick={()=>patch({hideRays:on?(a.hideRays??[]).filter(x=>x!==r):[...a.hideRays??[],r]})}>{r.toUpperCase()}</button>;})}</div>
     <label className="field"><span>Tick labels as</span><input aria-label="Tick unit" placeholder="pi, \pi or \theta" value={unit} onChange={e=>setUnit(e.target.value)} onBlur={commitUnit} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}} /></label>
-    <div className="muted small">Empty keeps 1, 2, 3. pi or \pi draws π, 2π, 3π. Other LaTeX names, such as \theta, are drawn as their symbol.</div>
+    <div className="chips" role="group" aria-label="Tick unit axis">{keys.map(k=>{const selected=a.tickUnitOn===undefined||a.tickUnitOn.includes(k);return <button key={k} type="button" className={`chip sm ${selected?'on':''}`} aria-pressed={selected} onClick={()=>{const cur=a.tickUnitOn??[...keys];const next=cur.includes(k)?cur.filter(x=>x!==k):[...cur,k];patch({tickUnitOn:keys.filter(x=>next.includes(x))});}}>{k.toUpperCase()}</button>;})}</div>
+    <div className="muted small">Empty keeps 1, 2, 3. pi or \pi draws π, 2π, 3π on the axes you select. Other LaTeX names, such as \theta, are drawn as their symbol. 2D functions use those tick values (sin peaks at ½π when π is on X and a tick is labelled 0.5).</div>
     <div className="group-title">Labels &amp; layout</div><label className="check"><input type="checkbox" checked={s.locked} onChange={()=>useStore.getState().toggleShapeLock(s.id)} />Lock this axes system's labels</label><div className="split2"><button className="btn ghost" onClick={()=>useStore.getState().resetLabels(s.id)}>Reset labels</button><button className="btn ghost" onClick={()=>useStore.getState().patchShape(s.id,{offset:{x:0,y:0}},{fit:true})}>Re-centre axes</button></div>
     <div className="fields"><label className="field"><span>Rotation</span><input type="number" value={s.rotation} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))useStore.getState().patchShape(s.id,{rotation:n},{fit:true});}} /></label><label className="field"><span>Scale %</span><input type="number" min="10" max="1000000000" value={Math.round(s.scale*100)} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n)&&n>=10&&n<=1e9)useStore.getState().patchShape(s.id,{scale:n/100});}} /></label></div>
   </div>;

@@ -19,17 +19,18 @@ interface TxtProps {
 }
 
 function AlefLoop({ size }: { size: number }) {
-  const h = size * 1.28, w = size * 0.58;
+  const h = size * 1.82;
   return (
-    <path
-      d={`M ${w * 0.3} ${h} L ${w * 0.3} ${h * 0.26} C ${w * 0.3} ${h * 0.02} ${w * 0.98} ${h * 0.03} ${w * 0.96} ${h * 0.22} C ${w * 0.94} ${h * 0.38} ${w * 0.48} ${h * 0.44} ${w * 0.3} ${h * 0.33}`}
-      fill="none"
-      stroke="#000"
-      strokeWidth={Math.max(1.7, size * 0.1)}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      transform={`translate(${-w / 2} ${-h / 2})`}
-    />
+    <g transform={`translate(${-size * 0.16} ${-h / 2}) scale(${h / 140})`}>
+      <path
+        d="M4 140 V7 H19 C27.5 7 31 13.5 31 20.5 C31 30 21.5 37.5 4 47"
+        fill="none"
+        stroke="#000"
+        strokeWidth="8"
+        strokeLinecap="butt"
+        strokeLinejoin="miter"
+      />
+    </g>
   );
 }
 

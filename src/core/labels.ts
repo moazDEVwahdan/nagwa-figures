@@ -67,6 +67,18 @@ export function localizeText(
   return toArabicDigits(text).replace(/[A-Za-z]/g, (c) => arLetter(c, style));
 }
 
+const FN_AR: Record<string, string> = { f: 'د', m: 'م', q: 'ق' };
+
+/** Curve name: f(x) → د(س), m(x) → م(س), q(x) → ق(س). */
+export function localizeFunctionLabel(label: string, lang: Lang, style: LabelStyle): string {
+  if (lang !== 'ar') return label;
+  const m = /^\s*([A-Za-z])\s*\(\s*([A-Za-z])\s*\)\s*$/.exec(label);
+  if (!m) return localizeText(label, 'ar', style);
+  const letter = FN_AR[m[1].toLowerCase()] ?? arLetter(m[1], style);
+  const arg = m[2].toLowerCase() === 'x' ? 'س' : arLetter(m[2], style);
+  return `${letter}(${arg})`;
+}
+
 export function unitLabel(lang: Lang): string {
   return lang === 'ar' ? 'سم' : 'cm';
 }
