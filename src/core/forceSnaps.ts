@@ -1,23 +1,40 @@
 import { geometryOf } from './scene';
 import type { ShapeInstance, Vec } from './types';
 
-/** Block: four corners, four side midpoints, centre. Particle: centre plus N/E/S/W and 45° on the rim. */
+const mid = (a: Vec, b: Vec): Vec => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+
+function polySnaps(p: Vec[], open?: boolean): Vec[] {
+  if (!p.length) return [];
+  const last = open || p.length < 3 ? p.length - 1 : p.length;
+  const mids: Vec[] = [];
+  for (let i = 0; i < last; i++) mids.push(mid(p[i], p[(i + 1) % p.length]));
+  const c = { x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length };
+  return [...p, ...mids, c];
+}
+
+function rim(c: Vec, r: number): Vec[] {
+  return [0, 45, 90, 135, 180, 225, 270, 315].map(d => {
+    const t = (d * Math.PI) / 180;
+    return { x: c.x + Math.cos(t) * r, y: c.y + Math.sin(t) * r };
+  });
+}
+
+/** Vertices, side midpoints, centres, and 45° rim points on every drawable body. */
 export function forceSnapLocals(s: ShapeInstance): Vec[] {
+  if (s.axes || s.symbol || s.clip) return [];
   const g = geometryOf(s);
-  if (s.defId === 'mech-block' && g.points.length >= 4) {
-    const p = g.points;
-    const mid = (a: Vec, b: Vec): Vec => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-    const c = { x: p.reduce((n, q) => n + q.x, 0) / p.length, y: p.reduce((n, q) => n + q.y, 0) / p.length };
-    return [p[0], p[1], p[2], p[3], mid(p[0], p[1]), mid(p[1], p[2]), mid(p[2], p[3]), mid(p[3], p[0]), c];
-  }
-  if (s.defId === 'mech-particle' && g.circle) {
+  const out: Vec[] = [];
+  if (g.circle) {
     const c = { x: g.circle.cx ?? 0, y: g.circle.cy ?? 0 };
-    const r = g.circle.r;
-    const rim = [0, 45, 90, 135, 180, 225, 270, 315].map(d => {
-      const t = (d * Math.PI) / 180;
-      return { x: c.x + Math.cos(t) * r, y: c.y + Math.sin(t) * r };
-    });
-    return [c, ...rim];
+    out.push(c, ...rim(c, g.circle.r));
   }
-  return [];
+  for (const extra of g.circles ?? []) out.push({ x: extra.cx, y: extra.cy }, ...rim({ x: extra.cx, y: extra.cy }, extra.r));
+  if (g.points.length) out.push(...polySnaps(g.points, g.open));
+  const seen = new Set<string>();
+  return out.filter(p => {
+    const k = `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }

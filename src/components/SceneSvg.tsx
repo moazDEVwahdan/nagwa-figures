@@ -162,11 +162,16 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     }
     const mapLocal = (v: Vec) => toPx(data, toUnits(s, v));
     const parts: React.JSX.Element[] = [];
-    if (pl.circle) parts.push(<circle key={`c${s.id}`} cx={pl.circle.c.x} cy={pl.circle.c.y} r={pl.circle.r} fill={s.defId==='mech-particle'?'none':fill} {...shapeStroke} />);
-    for (const extra of pl.geo.circles ?? []) {
-      const c = mapLocal({ x: extra.cx, y: extra.cy });
-      parts.push(<circle key={`xc${s.id}${extra.cx}${extra.cy}`} cx={c.x} cy={c.y} r={extra.r * s.scale * G} fill={fill} {...shapeStroke} />);
-    }
+    const ring = (key: string, cx: number, cy: number, r: number, fillRule: string) => {
+      const c = mapLocal({ x: cx, y: cy });
+      const px = mapLocal({ x: cx + r, y: cy });
+      const py = mapLocal({ x: cx, y: cy + r });
+      const rx = Math.hypot(px.x - c.x, px.y - c.y), ry = Math.hypot(py.x - c.x, py.y - c.y);
+      const rot = (Math.atan2(px.y - c.y, px.x - c.x) * 180) / Math.PI;
+      return <ellipse key={key} cx={c.x} cy={c.y} rx={rx} ry={ry} transform={`rotate(${rot} ${c.x} ${c.y})`} fill={fillRule} {...shapeStroke} />;
+    };
+    if (pl.geo.circle) parts.push(ring(`c${s.id}`, pl.geo.circle.cx ?? 0, pl.geo.circle.cy ?? 0, pl.geo.circle.r, s.defId==='mech-particle'?'none':fill));
+    for (const extra of pl.geo.circles ?? []) parts.push(ring(`xc${s.id}${extra.cx}${extra.cy}`, extra.cx, extra.cy, extra.r, fill));
     if (s.defId === 'mech-pulley' && pl.circle) {
       parts.push(<circle key={`hub${s.id}`} cx={pl.circle.c.x} cy={pl.circle.c.y} r={Math.max(3, pl.circle.r * 0.2)} fill="#000" stroke="none" />);
     }
@@ -185,7 +190,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       parts.push(<path key={`sk${s.id}${i}`} d={d} fill={sk.fill ? '#000' : fill} {...shapeStroke} strokeDasharray={sk.dashed ? `${st.stroke * 4} ${st.stroke * 3}` : undefined} />);
       if (sk.arrow && pts.length >= 2) {
         const b = pts[pts.length - 1], a = pts[pts.length - 2];
-        const u = norm(sub(b, a)), nrm = { x: -u.y, y: u.x }, m = st.markSize * 1.1;
+        const u = norm(sub(b, a)), nrm = { x: -u.y, y: u.x }, m = st.markSize * 1.1 * (s.params.weight ?? s.mechanicsStroke ?? 1);
         const base = add(b, u, -m);
         parts.push(<path key={`ar${s.id}${i}`} d={`M${b.x} ${b.y} L${base.x + nrm.x * m * 0.38} ${base.y + nrm.y * m * 0.38} L${base.x - nrm.x * m * 0.38} ${base.y - nrm.y * m * 0.38} Z`} fill="#000" stroke="none" />);
       }
@@ -303,13 +308,14 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const radius=chord/(2*Math.sin(Math.min(theta,Math.PI*2-theta)/2)||1);
       drawn.push(<path key={`cl${l.id}`} d={`M${a.x} ${a.y} A${radius} ${radius} 0 ${theta>Math.PI?1:0} ${(l.arcSide??1)>0?0:1} ${b.x} ${b.y}`} fill="none" {...lineStroke} strokeDasharray={dash}/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
+    const m=st.markSize*(l.weight??1);
     const arrow=(tip:Vec,dir:Vec,key:string)=>{
-      const base=add(tip,dir,-st.markSize*.85),nn={x:-dir.y,y:dir.x};
-      drawn.push(<path key={key} d={`M${tip.x} ${tip.y} L${base.x+nn.x*st.markSize*.3} ${base.y+nn.y*st.markSize*.3} L${base.x-nn.x*st.markSize*.3} ${base.y-nn.y*st.markSize*.3} Z`} fill="#000"/>);
+      const base=add(tip,dir,-m*.85),nn={x:-dir.y,y:dir.x};
+      drawn.push(<path key={key} d={`M${tip.x} ${tip.y} L${base.x+nn.x*m*.3} ${base.y+nn.y*m*.3} L${base.x-nn.x*m*.3} ${base.y-nn.y*m*.3} Z`} fill="#000"/>);
     };
     if(l.arrow==='end'||l.arrow==='both')arrow(b,e,`lae${l.id}`);
     if(l.arrow==='start'||l.arrow==='both')arrow(a,{x:-e.x,y:-e.y},`las${l.id}`);
-    if(l.arrow==='middle')arrow(add({x:(a.x+b.x)/2,y:(a.y+b.y)/2},e,st.markSize*.42),e,`lam${l.id}`);
+    if(l.arrow==='middle')arrow(add({x:(a.x+b.x)/2,y:(a.y+b.y)/2},e,m*.42),e,`lam${l.id}`);
     if(l.kind==='force'){
       const forces=data.lines.filter(x=>x.kind==='force');
       const idx=forces.length>=2?String(forces.indexOf(l)+1):'';
@@ -427,7 +433,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   }
 
   /* ---- click hotspots while a construction tool is active ---- */
-  if (interactive && hot && hot !== 'canvas') {
+  if (interactive && hot) {
     const wantLines = hot === 'line' || hot === 'lineOrCircle'||hot==='lineOrPoint'||hot==='pointOrCanvas';
     const wantCircles = hot === 'circle' || hot === 'lineOrCircle';
     if (wantLines) {
@@ -465,7 +471,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         }
       }
     }
-    if (hot === 'point'||hot==='lineOrPoint'||hot==='pointOrCanvas') {
+    if (hot === 'point'||hot==='lineOrPoint'||hot==='pointOrCanvas'||hot==='canvas') {
       for (const r of allPointRefs(data)) {
         const p = P(r);
         if (p) hots.push(<circle key={`hp${refKey(r)}`} className="hot hot-pt" cx={p.x} cy={p.y} r={17} data-hot="p" data-ref={JSON.stringify(r)} />);

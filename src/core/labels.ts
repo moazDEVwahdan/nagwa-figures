@@ -6,7 +6,7 @@ export const AR_MAP: Record<string, string> = {
   B: 'ب',
   C: 'ج',
   D: 'د',
-  E: 'هـ',
+  E: 'ه',
   F: 'و',
   G: 'ز',
   H: 'ح',
@@ -22,7 +22,13 @@ export const AR_MAP: Record<string, string> = {
   Z: 'ع',
 };
 
+/** Private-use marker rendered as the looped exam-figure alif. */
+export const ALEF_LOOP = '\uE000';
+
 const DIGITS = '٠١٢٣٤٥٦٧٨٩';
+const TATWEEL_LETTERS = new Set(['ج', 'ح', 'خ', 'ه']);
+
+export type LabelStyle = Pick<StyleSettings, 'dAsHamza' | 'arabicTatweel' | 'alefForm'>;
 
 export function toArabicDigits(s: string): string {
   return s
@@ -31,10 +37,13 @@ export function toArabicDigits(s: string): string {
     .replace(/-/g, '−');
 }
 
-export function arLetter(ch: string, style: Pick<StyleSettings, 'dAsHamza'>): string {
+export function arLetter(ch: string, style: LabelStyle): string {
   const up = ch.toUpperCase();
   if (up === 'D' && style.dAsHamza) return 'ء';
-  return AR_MAP[up] ?? ch;
+  if (up === 'A') return style.alefForm === 'loop' ? ALEF_LOOP : 'أ';
+  let ar = AR_MAP[up] ?? ch;
+  if (style.arabicTatweel && TATWEEL_LETTERS.has(ar)) ar = `${ar}ـ`;
+  return ar;
 }
 
 /** Vertex / point name as displayed in the given language. */
@@ -42,7 +51,7 @@ export function localizeName(
   name: string,
   lang: Lang,
   caseMode: 'upper' | 'lower',
-  style: Pick<StyleSettings, 'dAsHamza'>,
+  style: LabelStyle,
 ): string {
   if (lang === 'ar') return [...name].map((c) => arLetter(c, style)).join('');
   return caseMode === 'lower' ? name.toLowerCase() : name.toUpperCase();
@@ -52,7 +61,7 @@ export function localizeName(
 export function localizeText(
   text: string,
   lang: Lang,
-  style: Pick<StyleSettings, 'dAsHamza'>,
+  style: LabelStyle,
 ): string {
   if (lang === 'en') return text;
   return toArabicDigits(text).replace(/[A-Za-z]/g, (c) => arLetter(c, style));

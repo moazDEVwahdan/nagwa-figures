@@ -1,10 +1,10 @@
 import { unprojectAxes, projectAxes } from '../core/axes';
 import { pickAxisCoordinate } from '../core/axisActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { cardinalGuide, snapFreeToCardinal, targetScenePos } from '../core/angleSnap';
+import { cardinalGuide, extraGuideAngles, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
 import { fromUnits, toUnits, placeShape } from '../core/scene';
 import { useStore } from '../core/store';
-import { TOOL_BY_ID, type Target } from '../core/tools';
+import { GLOBAL_TOOLS, TOOL_BY_ID, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
 import { buildWorld, fromPx, toPx } from '../core/world';
 import { SceneSvg } from './SceneSvg';
@@ -14,7 +14,7 @@ import { projector, solidSettings } from '../core/shapes3d';
 type Vec = { x: number; y: number };
 type Drag =
   | { mode: 'move'; id: string; start: Vec; off: Vec }
-  | { mode: 'scale'; id: string; dist0: number; scale0: number; center: Vec }
+  | { mode: 'scale'; id: string; dist0: number; scale0: number; scaleX0: number; scaleY0: number; center: Vec; start: Vec }
   | { mode: 'rotate'; id: string; angle0: number; rotation0: number; center: Vec }
   | { mode: 'label'; id: string; key: string; start: Vec; nudge: Vec }
   | { mode: 'conLabel'; kind: 'point' | 'line'; id: string; start: Vec; nudge: Vec };
@@ -120,9 +120,7 @@ export function Preview({ lang }: { lang: Lang }) {
       const shape = hotEl.getAttribute('data-shape') ?? '';
       const x = Number(hotEl.getAttribute('data-x')), y = Number(hotEl.getAttribute('data-y'));
       if (!shape || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-      const step = st.tool ? TOOL_BY_ID[st.tool].steps[st.picks.length] : null;
-      if (step === 'point') return { kind: 'point', ref: st.ensureLocalPoint(shape, x, y) };
-      return { kind: 'free', shape, x, y };
+      return { kind: 'point', ref: st.ensureLocalPoint(shape, x, y) };
     }
     if (hotEl && kind === 'c') {
       const s = st.shapes.find((x) => x.id === hotEl.getAttribute('data-shape'));
@@ -141,7 +139,10 @@ export function Preview({ lang }: { lang: Lang }) {
     // free click: attach to the selected shape (or the first one)
     const hitShape=(e.target as Element).closest('[data-shape-id]')?.getAttribute('data-shape-id');
     const s = st.shapes.find((x) => x.id === hitShape) ?? st.shapes.find((x) => x.id === st.selectedId) ?? st.shapes[0];
-    if (!s || s.axes) return null;
+    if (!s || s.axes) {
+      const u = fromPx(data, p);
+      return { kind: 'world', x: u.x, y: u.y };
+    }
     const l = fromUnits(s, fromPx(data, p));
     return { kind: 'free', shape: s.id, x: l.x, y: l.y };
   };
@@ -163,12 +164,13 @@ export function Preview({ lang }: { lang: Lang }) {
       }catch(error){st.notify('error',(error as Error).message);}return;
     }
     if (st.tool) {
-      if (!st.shapes.length) return st.notify('error', 'Add a shape first.');
+      if (!st.shapes.length && !GLOBAL_TOOLS.includes(st.tool)) return st.notify('error', 'Add a shape first.');
       st.setToolOpts({ shift: e.shiftKey });
       let t = targetFrom(e, st);
-      const snapTools = st.tool === 'force-line' || st.tool === 'rel-point';
-      if (e.shiftKey && snapTools && st.picks.length === 1 && t?.kind === 'free') {
-        t = snapFreeToCardinal({ canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale }, st.picks[0], t);
+      const snapTools = GLOBAL_TOOLS.includes(st.tool);
+      const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
+      if (e.shiftKey && snapTools && st.picks.length === 1 && t && (t.kind === 'free' || t.kind === 'world')) {
+        t = snapTargetToGuides(data, st.picks[0], t, extraGuideAngles(data, st.picks[0]));
       }
       if (t) st.pickTarget(t);
       return;
@@ -191,7 +193,7 @@ export function Preview({ lang }: { lang: Lang }) {
       const center = placeShape(s, st.viewScale, st.canvas).center;
       if(handle.getAttribute('data-handle')==='rotate'){
         d={mode:'rotate',id:s.id,angle0:Math.atan2(-(p.y-center.y),p.x-center.x)*180/Math.PI,rotation0:s.rotation,center};
-      }else d = { mode: 'scale', id: s.id, dist0: Math.max(Math.hypot(p.x - center.x, p.y - center.y), 1), scale0: s.scale, center };
+      }else d = { mode: 'scale', id: s.id, dist0: Math.max(Math.hypot(p.x - center.x, p.y - center.y), 1), scale0: s.scale, scaleX0: s.scaleX ?? 1, scaleY0: s.scaleY ?? 1, center, start: p };
     } else if (conEl) {
       if (labelLocked(conEl)) return lockMsg();
       const [kind, id] = (conEl.getAttribute('data-con') ?? '').split(':');
@@ -226,13 +228,13 @@ export function Preview({ lang }: { lang: Lang }) {
   const refreshGuide = useCallback((shift: boolean) => {
     const st = useStore.getState();
     const p = hover.current;
-    const snapTools = st.tool === 'force-line' || st.tool === 'rel-point';
+    const snapTools = !!st.tool && GLOBAL_TOOLS.includes(st.tool);
     if (!p || !snapTools || st.picks.length !== 1) { setGuide(null); return; }
     const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
     const origin = targetScenePos(data, st.picks[0]);
     if (!origin) { setGuide(null); return; }
     if (!shift) { setGuide(null); return; }
-    const g = cardinalGuide(data, origin, p, true);
+    const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, st.picks[0]));
     setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays });
   }, []);
   useEffect(() => {
@@ -261,9 +263,17 @@ export function Preview({ lang }: { lang: Lang }) {
       if (e.shiftKey) (Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0));
       st.dragShape(d.id, { offset: { x: d.off.x + dx, y: d.off.y + dy } });
     } else if (d.mode === 'scale') {
-      let k = d.scale0 * (Math.hypot(p.x - d.center.x, p.y - d.center.y) / d.dist0);
-      if (e.shiftKey) k = Math.round(k / 0.05) * 0.05;
-      if(Number.isFinite(k))st.dragShape(d.id, { scale: Math.min(1e7, Math.max(0.1, k)) });
+      if (e.shiftKey) {
+        let k = d.scale0 * (Math.hypot(p.x - d.center.x, p.y - d.center.y) / d.dist0);
+        k = Math.round(k / 0.05) * 0.05;
+        if (Number.isFinite(k)) st.dragShape(d.id, { scale: Math.min(1e7, Math.max(0.1, k)), scaleX: 1, scaleY: 1 });
+      } else {
+        const rx = Math.max(Math.abs(d.start.x - d.center.x), 4);
+        const ry = Math.max(Math.abs(d.start.y - d.center.y), 4);
+        const sx = Math.min(1e7, Math.max(0.1, d.scaleX0 * Math.abs(p.x - d.center.x) / rx));
+        const sy = Math.min(1e7, Math.max(0.1, d.scaleY0 * Math.abs(p.y - d.center.y) / ry));
+        if (Number.isFinite(sx) && Number.isFinite(sy)) st.dragShape(d.id, { scaleX: sx, scaleY: sy });
+      }
     } else if(d.mode==='rotate'){
       const angle=Math.atan2(-(p.y-d.center.y),p.x-d.center.x)*180/Math.PI;
       let rotation=d.rotation0+angle-d.angle0;

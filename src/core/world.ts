@@ -77,6 +77,8 @@ export function resolveDef(world: World, def: PointDef): Vec | null {
   }
   const eps = size * 1e-6;
   switch (def.t) {
+    case 'world':
+      return { x: def.x, y: def.y };
     case 'local': {
       const s = shapeOf(data, def.shape);
       return s ? toUnits(s, { x: def.x, y: def.y }) : null;
@@ -216,6 +218,8 @@ export function ownerOfRef(data: SceneData, r: Ref, depth = 0): string | undefin
 }
 export function ownerOfDef(data: SceneData, d: PointDef, depth = 0): string | undefined {
   switch (d.t) {
+    case 'world':
+      return undefined;
     case 'local':
     case 'circ':
       return d.shape;
@@ -335,7 +339,7 @@ export function spatialRef(data: SceneData, r: Ref, depth = 0): SpatialPoint | n
   return p ? spatialDef(data, p.def, depth + 1) : null;
 }
 export function spatialDef(data: SceneData, def: PointDef, depth = 0): SpatialPoint | null {
-  if(depth>100||def.t==='cross'||def.t==='lineCircle')return null;
+  if(depth>100||def.t==='cross'||def.t==='lineCircle'||def.t==='world')return null;
   const get=(r:Ref)=>spatialRef(data,r,depth+1);
   if(def.t==='local'||def.t==='circ'){
     const s=shapeOf(data,def.shape);if(!s?.solid)return null;

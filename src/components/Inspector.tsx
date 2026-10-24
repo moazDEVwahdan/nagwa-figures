@@ -194,7 +194,7 @@ export function Inspector() {
       {sel?.axes && <AxesInspector key={sel.id} s={sel} />}
       {sel?.symbol&&<div className="panel"><div className="insp-title">{sel.symbol.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><SymbolInspector symbolId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
       {sel?.clip&&<div className="panel"><div className="insp-title">{sel.clip.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><ClipInspector clipId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
-      {sel && !sel.axes && !sel.symbol && !sel.clip && <ShapePanel s={sel} dAsHamza={style.dAsHamza} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
+      {sel && !sel.axes && !sel.symbol && !sel.clip && <ShapePanel s={sel} style={style} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
     </aside>
   );
 }
@@ -203,7 +203,7 @@ function TransformFields({s,patch}:{s:ShapeInstance;patch:(p:Partial<ShapeInstan
   return <><div className="group-title">Position &amp; size</div><div className="fields"><label className="field"><span>X</span><input type="number" step="any" value={Number(s.offset.x.toFixed(2))} onChange={e=>patch({offset:{...s.offset,x:Number(e.target.value)||0}})}/></label><label className="field"><span>Y</span><input type="number" step="any" value={Number(s.offset.y.toFixed(2))} onChange={e=>patch({offset:{...s.offset,y:Number(e.target.value)||0}})}/></label></div><div className="fields"><label className="field"><span>Rotation °</span><input type="number" value={s.rotation} onChange={e=>patch({rotation:Number(e.target.value)||0},true)}/></label><label className="field"><span>Scale %</span><input type="number" min="10" max="1000000000" value={Math.round(s.scale*100)} onChange={e=>{const n=Number(e.target.value);if(n>=10)patch({scale:n/100});}}/></label></div><div className="split2"><label className="check"><input type="checkbox" checked={s.flipX} onChange={e=>patch({flipX:e.target.checked},true)}/>Flip horizontal</label><label className="check"><input type="checkbox" checked={s.flipY} onChange={e=>patch({flipY:e.target.checked},true)}/>Flip vertical</label></div></>;
 }
 
-function ShapePanel({ s, dAsHamza, patch, onDelete, onDup }: { s: ShapeInstance; dAsHamza: boolean; patch: (p: Partial<ShapeInstance>, fit?: boolean) => void; onDelete: () => void; onDup: () => void }) {
+function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeInstance; style: { dAsHamza: boolean; arabicTatweel: boolean; alefForm: 'hamza' | 'loop' }; patch: (p: Partial<ShapeInstance>, fit?: boolean) => void; onDelete: () => void; onDup: () => void }) {
   const def = DEF_BY_ID[s.defId];
   const geo = geometryOf(s);
   const n = geo.points.length;
@@ -254,6 +254,8 @@ function ShapePanel({ s, dAsHamza, patch, onDelete, onDup }: { s: ShapeInstance;
         <NumField label="Y" value={Math.round(s.offset.y * 100) / 100} onCommit={(v) => patch({ offset: { ...s.offset, y: v } })} />
         <NumField label="Rotation" suffix="°" value={s.rotation} onCommit={(v) => patch({ rotation: v }, true)} />
         <NumField label="Scale" suffix="%" value={Math.round(s.scale * 100)} min={10} max={1e9} onCommit={(v) => patch({ scale: v / 100 })} />
+        <NumField label="Width stretch" suffix="%" value={Math.round((s.scaleX ?? 1) * 100)} min={10} max={1e9} onCommit={(v) => patch({ scaleX: v / 100 })} />
+        <NumField label="Height stretch" suffix="%" value={Math.round((s.scaleY ?? 1) * 100)} min={10} max={1e9} onCommit={(v) => patch({ scaleY: v / 100 })} />
       </div>
       <div className="chips">
         {PRESETS.map((a) => (
@@ -295,7 +297,7 @@ function ShapePanel({ s, dAsHamza, patch, onDelete, onDup }: { s: ShapeInstance;
             {s.names.map((nm, i) => (
               <div key={i} className="name-cell">
                 <TextField value={nm} width={46} onCommit={(t) => setArr('names', i, t.toUpperCase())} />
-                <small className="ar-preview">{localizeName(nm, 'ar', s.caseMode, { dAsHamza })}</small>
+                <small className="ar-preview">{localizeName(nm, 'ar', s.caseMode, figStyle)}</small>
               </div>
             ))}
           </div>

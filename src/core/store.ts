@@ -199,14 +199,18 @@ export const useStore = create<Store>((set, get) => {
       push();
       const d = data();
       const fresh = placeNextTo(d.shapes, newShape(defId));
-      const next = fitScene({ ...d, shapes: [...d.shapes, fresh] });
-      set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
+      if (!d.shapes.length) {
+        const next = fitScene({ ...d, shapes: [fresh] });
+        set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
+      } else set({ shapes: [...d.shapes, fresh], selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
     },
     addSymbol: (symbol) => {
       push();
       const d=data(),fresh=placeNextTo(d.shapes,newSymbolShape(symbol));
-      const next=fitScene({...d,shapes:[...d.shapes,fresh]});
-      set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
+      if (!d.shapes.length) {
+        const next=fitScene({...d,shapes:[fresh]});
+        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
+      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
     },
     replaceSymbolInstances: (libraryId, symbol) => {
       const d=data();
@@ -218,8 +222,10 @@ export const useStore = create<Store>((set, get) => {
     addClip: (clip) => {
       push();
       const d=data(),fresh=placeNextTo(d.shapes,newClipShape(clip));
-      const next=fitScene({...d,shapes:[...d.shapes,fresh]});
-      set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
+      if (!d.shapes.length) {
+        const next=fitScene({...d,shapes:[fresh]});
+        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
+      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
     },
     replaceClipInstances: (libraryId, clip) => {
       const d=data();
@@ -241,8 +247,7 @@ export const useStore = create<Store>((set, get) => {
       push();
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
       const placed = placeNextTo(d.shapes, copy);
-      const next = fitScene({ ...d, shapes: [...d.shapes, placed] });
-      set({ ...next, selectedId: placed.id,axesTool:null,tool:null,picks:[] });
+      set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool:null, tool:null, picks:[] });
     },
     select: (id) => set({ selectedId: id, axesTool:get().axesTool?.shape===id?get().axesTool:null }),
     patchShape: (id, patch, opts) => {
@@ -353,7 +358,7 @@ export const useStore = create<Store>((set, get) => {
         set({ notice: notice('error', stepHint(step)) });
         return;
       }
-      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : [target.shape];
+      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : target.kind === 'world' ? [] : [target.shape];
       const allOwners = [...st.picks, t].flatMap(owners).filter((id): id is string => !!id);
       if(allOwners.some(id=>st.shapes.find(s=>s.id===id)?.axes)){get().notify('error','Use the axes tools in the right panel.');return;}
       const hasSolid = allOwners.some(id => st.shapes.find(s => s.id === id)?.solid);

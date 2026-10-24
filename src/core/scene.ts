@@ -12,6 +12,8 @@ export const DEFAULT_STYLE: StyleSettings = {
   fill: 0.66,
   dAsHamza: false,
   italicLetters: true,
+  arabicTatweel: false,
+  alefForm: 'hamza',
 };
 
 export const DEFAULT_CANVAS: CanvasSize = { w: 900, h: 1200 }; // 3:4
@@ -58,6 +60,8 @@ export function newShape(defId: string): ShapeInstance {
     offset: { x: 0, y: 0 },
     rotation: 0,
     scale: 1,
+    scaleX: 1,
+    scaleY: 1,
     flipX: false,
     flipY: false,
     names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
@@ -130,7 +134,7 @@ export function sitOnPoint(shape: ShapeInstance, at: Vec, along: Vec): ShapeInst
       const xs = geo.points.map(p => p.x), ys = geo.points.map(p => p.y);
       return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...ys) };
     })();
-  const t = (rotation * Math.PI) / 180, sx = foot.x * shape.scale, sy = foot.y * shape.scale;
+  const t = (rotation * Math.PI) / 180, sx = foot.x * scaleXOf(shape), sy = foot.y * scaleYOf(shape);
   return { ...shape, rotation, offset: { x: at.x - (sx * Math.cos(t) - sy * Math.sin(t)), y: at.y - (sx * Math.sin(t) + sy * Math.cos(t)) }, sit: { at, along } };
 }
 
@@ -141,16 +145,23 @@ export function applySit(s: ShapeInstance): ShapeInstance {
 /** Keep contact when resizing a sitting body; drop sit when the body is moved or rotated by hand. */
 export function mergeShapePatch(s: ShapeInstance, patch: Partial<ShapeInstance>): ShapeInstance {
   const next = { ...s, ...patch };
-  const resized = patch.scale !== undefined || patch.params !== undefined;
+  const resized = patch.scale !== undefined || patch.scaleX !== undefined || patch.scaleY !== undefined || patch.params !== undefined;
   const moved = patch.offset !== undefined || patch.rotation !== undefined;
   if (moved && !resized) return { ...next, sit: undefined };
   if (next.sit && resized) return sitOnPoint(next, next.sit.at, next.sit.along);
   return next;
 }
 
+export function scaleXOf(s: ShapeInstance): number {
+  return s.scale * (s.scaleX ?? 1);
+}
+export function scaleYOf(s: ShapeInstance): number {
+  return s.scale * (s.scaleY ?? 1);
+}
+
 export function toUnits(s: ShapeInstance, p: Vec): Vec {
-  const x = p.x * (s.flipX ? -1 : 1) * s.scale;
-  const y = p.y * (s.flipY ? -1 : 1) * s.scale;
+  const x = p.x * (s.flipX ? -1 : 1) * scaleXOf(s);
+  const y = p.y * (s.flipY ? -1 : 1) * scaleYOf(s);
   const t = (s.rotation * Math.PI) / 180;
   return {
     x: x * Math.cos(t) - y * Math.sin(t) + s.offset.x,
@@ -163,8 +174,8 @@ export function fromUnits(s: ShapeInstance, u: Vec): Vec {
   const t = (-s.rotation * Math.PI) / 180;
   const dx = u.x - s.offset.x;
   const dy = u.y - s.offset.y;
-  const x = (dx * Math.cos(t) - dy * Math.sin(t)) / s.scale;
-  const y = (dx * Math.sin(t) + dy * Math.cos(t)) / s.scale;
+  const x = (dx * Math.cos(t) - dy * Math.sin(t)) / scaleXOf(s);
+  const y = (dx * Math.sin(t) + dy * Math.cos(t)) / scaleYOf(s);
   return { x: x * (s.flipX ? -1 : 1), y: y * (s.flipY ? -1 : 1) };
 }
 
@@ -186,7 +197,7 @@ export function boundsUnits(s: ShapeInstance): Bounds {
   for (const stroke of geo.strokes ?? []) extras.push(...stroke.pts);
   const local = [...(geo.solid?.bounds ?? geo.points), ...extras];
   if (!local.length) {
-    const r = 0.5 * s.scale;
+    const r = 0.5 * Math.max(scaleXOf(s), scaleYOf(s));
     return { minx: s.offset.x - r, maxx: s.offset.x + r, miny: s.offset.y - r, maxy: s.offset.y + r };
   }
   const pts = local.map((p) => toUnits(s, p));
@@ -232,7 +243,7 @@ export function placeShape(s: ShapeInstance, G: number, canvas: CanvasSize): Pla
     return { x: canvas.w / 2 + u.x * G, y: canvas.h / 2 - u.y * G };
   };
   const center = map({ x: 0, y: 0 });
-  const circle = geo.circle ? { c: map({ x: geo.circle.cx ?? 0, y: geo.circle.cy ?? 0 }), r: geo.circle.r * s.scale * G } : undefined;
+  const circle = geo.circle ? { c: map({ x: geo.circle.cx ?? 0, y: geo.circle.cy ?? 0 }), r: geo.circle.r * Math.max(scaleXOf(s), scaleYOf(s)) * G } : undefined;
   const extra = [
     ...(geo.solid?.bounds ?? []),
     ...(geo.strokes ?? []).flatMap(stroke => stroke.pts),

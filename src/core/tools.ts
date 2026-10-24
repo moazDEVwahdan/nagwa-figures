@@ -30,7 +30,8 @@ export type Target =
   /** `via` is set when the click snapped to this line's crossing with another line, or with a circle. */
   | { kind: 'line'; a: Ref; b: Ref; k: number; via?: { a: Ref; b: Ref } | { circle: string; which: 0 | 1 } }
   | { kind: 'circle'; shape: string; angle: number }
-  | { kind: 'free'; shape: string; x: number; y: number };
+  | { kind: 'free'; shape: string; x: number; y: number }
+  | { kind: 'world'; x: number; y: number };
 
 export type StepKind = 'point' | 'line' | 'circle' | 'lineOrCircle' | 'lineOrPoint' | 'pointOrCanvas' | 'canvas';
 
@@ -286,7 +287,15 @@ function targetRef(b:Builder,t:Target,label=false):Ref{
   if(t.kind==='point')return t.ref;
   if(t.kind==='line')return b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(t.k)},label);
   if(t.kind==='free')return b.addPoint({t:'local',shape:t.shape,x:t.x,y:t.y},label);
+  if(t.kind==='world')return b.addPoint({t:'world',x:t.x,y:t.y},label);
   return fail('Pick a point, line, or empty position.');
+}
+function forceArrow(from:Target,to:Target,data:SceneData,chosen:ConLine['arrow']|undefined):ConLine['arrow']{
+  if(chosen&&chosen!=='none')return chosen;
+  const start=from.kind==='point'?ownerOfRef(data,from.ref):from.kind==='free'?from.shape:undefined;
+  const end=to.kind==='point'?ownerOfRef(data,to.ref):to.kind==='free'?to.shape:to.kind==='line'?ownerOfRef(data,to.a):undefined;
+  if(from.kind==='point'&&to.kind==='point')return end&&end!==start?'middle':'end';
+  return 'middle';
 }
 function support(b:Builder,t:Target):{a:Ref;b:Ref;at:Ref;shape:ShapeInstance;k:number}{
   if(t.kind==='line'){
@@ -524,10 +533,10 @@ export const TOOLS: ToolDef[] = [
     id: 'segment',
     label: 'Segment',
     group: 'Lines',
-    tip: 'Join two points with a line. Duplicates and segments that already lie on a side are refused.',
-    steps: ['point', 'point'],
-    prompts: ['Click the first point', 'Click the second point'],
-    run: (d, [t1, t2], o) => run(d, (b) => void b.addLine(P(t1), P(t2), { dashed: o.dashed,arrow:o.arrow })),
+    tip: 'Join two points with a line. Hold Shift to snap to 0° / 45° / 90°. Duplicates and segments that already lie on a side are refused.',
+    steps: ['pointOrCanvas', 'pointOrCanvas'],
+    prompts: ['Click the first point', 'Click the second point (Shift snaps to 0° / 45° / 90° …)'],
+    run: (d, [t1, t2], o) => run(d, (b) => void b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), { dashed: o.dashed, arrow: o.arrow })),
   },
   {
     id:'arc',
@@ -542,15 +551,24 @@ export const TOOLS: ToolDef[] = [
     id:'force-line',
     label:'Smart force',
     group:'Lines',
-    tip:'Start at a point, then click the end. Hold Shift to snap to 0° / 45° / 90°. A free force uses a middle arrow.',
-    steps:['point','pointOrCanvas'],
+    tip:'Start at a point, then click the end. Hold Shift to snap to 0° / 45° / 90°. Arrow auto-picks middle or end; you can change it.',
+    steps:['pointOrCanvas','pointOrCanvas'],
     prompts:['Click the force start point','Click the end (Shift snaps to 0° / 45° / 90° …)'],
     run:(d,[from,to],o)=>run(d,b=>{
-      const a=P(from),end=targetRef(b,to,false);
-      const start=ownerOfRef(b.data,a);
-      const other=to.kind==='free'?start:ownerOfRef(b.data,end);
-      const betweenPoints=from.kind==='point'&&to.kind==='point';
-      b.addLine(a,end,{dashed:o.dashed,arrow:betweenPoints?(other&&other!==start?'middle':'end'):'middle',weight:o.lineWeight,force:true});
+      const a=targetRef(b,from,false),end=targetRef(b,to,false);
+      b.addLine(a,end,{dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
+    }),
+  },
+  {
+    id:'draw-force',
+    label:'Force',
+    group:'Lines',
+    tip:'Click two points anywhere — no shape has to be selected. Hold Shift for 0° / 45° / 90° and slope-parallel guides.',
+    steps:['pointOrCanvas','pointOrCanvas'],
+    prompts:['Click the force start','Click the force end (Shift snaps to 0° / 45° / 90° …)'],
+    run:(d,[from,to],o)=>run(d,b=>{
+      const a=targetRef(b,from,false),end=targetRef(b,to,false);
+      b.addLine(a,end,{dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
     }),
   },
   {
@@ -868,9 +886,9 @@ export function stepAccepts(step: StepKind, t: Target): boolean {
     case 'lineOrPoint':
       return t.kind==='line'||t.kind==='point';
     case 'pointOrCanvas':
-      return t.kind==='point'||t.kind==='line'||t.kind==='free';
+      return t.kind==='point'||t.kind==='line'||t.kind==='free'||t.kind==='world';
     case 'canvas':
-      return t.kind === 'free' || (t.kind === 'line' && !!t.via);
+      return t.kind === 'free' || t.kind === 'world' || (t.kind === 'line' && !!t.via);
   }
 }
 
@@ -887,8 +905,10 @@ export function stepHint(step: StepKind): string {
     case 'lineOrPoint':
       return 'Click a point or a position on a line.';
     case 'pointOrCanvas':
-      return 'Click a point, side, or empty endpoint.';
+      return 'Click a point, a highlighted snap, or an empty spot.';
     case 'canvas':
       return 'Click on an empty spot of the figure.';
   }
 }
+
+export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point'];

@@ -90,6 +90,9 @@ export interface ShapeInstance {
   rotation: number;
   /** User scale multiplier (uniform). */
   scale: number;
+  /** Extra stretch. 1 = none. Combined with `scale`. */
+  scaleX?: number;
+  scaleY?: number;
   flipX: boolean;
   flipY: boolean;
   /** Canonical (English, upper-case) vertex names. */
@@ -118,6 +121,8 @@ export type Ref = { s: string; i: number } | { c: string } | { p: string };
 export type PointDef =
   /** Free point in a shape's local coordinates (follows the shape). */
   | { t: 'local'; shape: string; x: number; y: number; z?: number; plane?: ConstructionPlane }
+  /** Free point in scene units (y up). Does not follow a shape. */
+  | { t: 'world'; x: number; y: number }
   /** a + k (b - a). k in [0,1] is on the segment, outside is on the extension. */
   | { t: 'ratio'; a: Ref; b: Ref; k: number }
   /** from + dist * (cos angle, sin angle), angle in degrees CCW from +x (scene frame). */
@@ -191,6 +196,10 @@ export interface StyleSettings {
   dAsHamza: boolean;
   /** Use italic for English letters (as in Nagwa samples). */
   italicLetters: boolean;
+  /** Stretch ج ح خ ه with a tatweel (جـ حـ خـ هـ). */
+  arabicTatweel: boolean;
+  /** Arabic A: hamza أ, or the looped alif used in some exam figures. */
+  alefForm: 'hamza' | 'loop';
 }
 
 export interface CanvasSize {

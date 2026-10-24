@@ -43,7 +43,7 @@ export function parseProjectText(text: string): ProjectDocument {
   for (const s of d.shapes) {
     const def = SHAPE_DEFS.find(x => x.id === s.defId);
     if (!def || !s.params || !def.params.every(p => finite(s.params[p.key]) && s.params[p.key] >= p.min && s.params[p.key] <= p.max && (!p.options || p.options.some(o => o.value === s.params[p.key])))) fail();
-    if (!SHAPE_DEFS.find(x => x.id === s.defId) || !s.params || !Object.values(s.params).every(finite) || !vec(s.offset) || !finite(s.rotation) || !finite(s.scale) || s.scale <= 0 || !Array.isArray(s.names) || !s.names.every((n: unknown) => typeof n === 'string') || !['upper','lower'].includes(s.caseMode) || !s.center || typeof s.center.name !== 'string' || typeof s.center.show !== 'boolean' || !s.nudge || !Object.values(s.nudge).every(vec) || !nudges(s.nudgeByLang, true)) fail();
+    if (!SHAPE_DEFS.find(x => x.id === s.defId) || !s.params || !Object.values(s.params).every(finite) || !vec(s.offset) || !finite(s.rotation) || !finite(s.scale) || s.scale <= 0 || (s.scaleX !== undefined && (!finite(s.scaleX) || s.scaleX <= 0)) || (s.scaleY !== undefined && (!finite(s.scaleY) || s.scaleY <= 0)) || !Array.isArray(s.names) || !s.names.every((n: unknown) => typeof n === 'string') || !['upper','lower'].includes(s.caseMode) || !s.center || typeof s.center.name !== 'string' || typeof s.center.show !== 'boolean' || !s.nudge || !Object.values(s.nudge).every(vec) || !nudges(s.nudgeByLang, true)) fail();
     if(s.hideSplitRightMarks!==undefined&&typeof s.hideSplitRightMarks!=='boolean')fail();
     if(def?.kind==='axes')validateAxes(s);
     else if(s.axes!==undefined)fail();
@@ -71,7 +71,7 @@ export function parseProjectText(text: string): ProjectDocument {
     for (const k of ['flipX','flipY','showVertexLabels','showVertexDots','showRightMarks','locked']) if (typeof s[k] !== 'boolean') fail();
     if (!Array.isArray(s.sides) || !s.sides.every((x: any) => typeof x.text === 'string' && typeof x.unit === 'boolean') || !Array.isArray(s.angles) || !s.angles.every((x: any) => typeof x.text === 'string' && typeof x.show === 'boolean' && typeof x.arc === 'boolean')) fail();
   }
-  const defs: Record<string, string[]> = { local: ['shape','x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circ: ['shape','angle'] };
+  const defs: Record<string, string[]> = { local: ['shape','x','y'], world: ['x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circ: ['shape','angle'] };
   for (const pt of d.points) {
     const f = pt.def;
     if (f?.plane !== undefined && !['xy','xz','yz'].includes(f.plane)) fail();
@@ -99,6 +99,10 @@ export function parseProjectText(text: string): ProjectDocument {
   if (!d.style) fail();
   for (const k of ['stroke','fontSize','markSize','arcRadius','dotRadius','fill']) if (!finite(d.style[k]) || d.style[k] <= 0) fail();
   for (const k of ['dAsHamza','italicLetters']) if (typeof d.style[k] !== 'boolean') fail();
+  if (d.style.arabicTatweel !== undefined && typeof d.style.arabicTatweel !== 'boolean') fail();
+  if (d.style.alefForm !== undefined && d.style.alefForm !== 'hamza' && d.style.alefForm !== 'loop') fail();
+  if (d.style.arabicTatweel === undefined) d.style.arabicTatweel = false;
+  if (d.style.alefForm === undefined) d.style.alefForm = 'hamza';
   // Resolve every reference before touching the current project (also rejects cycles).
   try {
     const w = buildWorld(d);

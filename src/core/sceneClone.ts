@@ -9,6 +9,7 @@ export function cloneScene(source:SceneData):SceneData {
   const ref=(r:Ref):Ref=>'s' in r?{s:id(r.s),i:r.i}:'c' in r?{c:id(r.c)}:{p:id(r.p)};
   const def=(d:PointDef):PointDef=>{
     switch(d.t){
+      case 'world':return {...d};
       case 'local':case 'circ':return {...d,shape:id(d.shape)};
       case 'ratio':return {...d,a:ref(d.a),b:ref(d.b)};
       case 'offset':return {...d,from:ref(d.from)};

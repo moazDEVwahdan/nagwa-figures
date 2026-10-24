@@ -4,6 +4,6 @@ Figure Studio is a drawing app for exam and slide figures. You compose a picture
 
 Work entirely in the browser. Add triangles, polygons, circles, 3D solids, axes, and mechanics bodies (particles, blocks, rods, pulleys, grounds, inclined planes) on the same canvas. Drop constructions on top: points, segments, arcs, force arrows, hinges, walls, and sitting masses. Export PNG or SVG when the figure is ready.
 
-Use **Shapes** to place bodies, **Constructions** to mark and measure them, and the right-hand inspector to edit sizes, labels, and angles. Hold **Shift** while placing a force or a point-from-a-point to snap to 0°, 45°, 90°, and the other cardinal directions.
+Use **Shapes** to place bodies, **Constructions** to mark and measure them, and the right-hand inspector to edit sizes, labels, and angles. Draw a **Line** or **Force** by clicking two points — you do not need a shape selected first. Hold **Shift** while placing a force, a line, or a point-from-a-point to snap to 0°, 45°, 90°, and, on a body sitting on an incline, a guide parallel to the slope. Scale without Shift stretches width and height separately; hold Shift for uniform scaling.
 
 A detailed user guide (including every Shift shortcut) lives next to this file as `docs/Nagwa-Figure-Studio-User-Guide.pdf`.
