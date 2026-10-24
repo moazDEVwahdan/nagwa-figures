@@ -1,0 +1,236 @@
+export type Lang = 'ar' | 'en';
+export type Vec = { x: number; y: number };
+export type ConstructionPlane = 'xy' | 'xz' | 'yz';
+
+export type ShapeKind =
+  | 'triangle'
+  | 'square'
+  | 'rectangle'
+  | 'rhombus'
+  | 'parallelogram'
+  | 'trapezoid'
+  | 'polygon'
+  | 'circle'
+  | 'solid'
+  | 'axes'
+  | 'symbol'
+  | 'mechanics'
+  | 'clip';
+export type DrawingKit = 'geometry' | 'mechanics' | 'free';
+
+export interface SideLabel {
+  /** Text shown on the side. Empty string = hidden. */
+  text: string;
+  /** Append the unit (cm / سم). */
+  unit: boolean;
+}
+
+export interface AngleLabel {
+  show: boolean;
+  /** Empty = auto (computed from the drawn geometry). */
+  text: string;
+  arc: boolean;
+}
+
+export interface SolidSettings {
+  projection: 'cabinet' | 'orthographic';
+  angle: number;
+  depth: number;
+  yaw: number;
+  showHidden: boolean;
+  showHeight: boolean;
+  showRadius: boolean;
+  showDiagonal: boolean;
+  labels: Record<'height' | 'radius' | 'diagonal', SideLabel>;
+}
+
+export interface SymbolVector {
+  width: number;
+  height: number;
+  paths: string[];
+}
+
+export interface UploadedSymbol {
+  libraryId: string;
+  name: string;
+  language: Lang | 'both';
+  variants: Partial<Record<Lang, SymbolVector>>;
+}
+
+export interface ClipRaster {
+  width: number;
+  height: number;
+  dataUrl: string;
+}
+
+export interface UploadedClip {
+  libraryId: string;
+  name: string;
+  language: Lang | 'both';
+  threshold: number;
+  variants: Partial<Record<Lang, ClipRaster>>;
+}
+
+export interface ShapeInstance {
+  id: string;
+  defId: string; // key in SHAPE_DEFS
+  solid?: SolidSettings;
+  axes?: AxesSettings;
+  symbol?: UploadedSymbol;
+  clip?: UploadedClip;
+  /** Per-shape mechanics ink multiplier. Defaults to 1. */
+  mechanicsStroke?: number;
+  params: Record<string, number>;
+  /** Offset from the image center, in scene units (y up). */
+  offset: Vec;
+  /** Degrees, counter-clockwise. */
+  rotation: number;
+  /** User scale multiplier (uniform). */
+  scale: number;
+  flipX: boolean;
+  flipY: boolean;
+  /** Canonical (English, upper-case) vertex names. */
+  names: string[];
+  caseMode: 'upper' | 'lower';
+  showVertexLabels: boolean;
+  showVertexDots: boolean;
+  showRightMarks: boolean;
+  /** Optional suppression when a construction crosses a right-angle corner. Defaults off. */
+  hideSplitRightMarks?: boolean;
+  sides: SideLabel[];
+  angles: AngleLabel[];
+  /** Manual label nudges in image pixels, keyed by label key (v0, s1, a2, c). */
+  nudge: Record<string, Vec>;
+  nudgeByLang?: Partial<Record<Lang, Record<string, Vec>>>;
+  /** Circle centre or solid base centre (sphere: sphere centre). */
+  center: { show: boolean; name: string };
+  /** When true this shape's labels (and the constructions attached to it) cannot be dragged. */
+  locked: boolean;
+}
+
+/** A reference to a point: shape vertex, circle centre, or a construction point. */
+export type Ref = { s: string; i: number } | { c: string } | { p: string };
+
+export type PointDef =
+  /** Free point in a shape's local coordinates (follows the shape). */
+  | { t: 'local'; shape: string; x: number; y: number; z?: number; plane?: ConstructionPlane }
+  /** a + k (b - a). k in [0,1] is on the segment, outside is on the extension. */
+  | { t: 'ratio'; a: Ref; b: Ref; k: number }
+  /** from + dist * (cos angle, sin angle), angle in degrees CCW from +x (scene frame). */
+  | { t: 'offset'; from: Ref; angle: number; dist: number; plane?: ConstructionPlane }
+  /** First boundary hit of the ray from `from` at `angle` (scene frame). */
+  | { t: 'rayHit'; from: Ref; angle: number; shape: string; plane?: ConstructionPlane }
+  /** Hit of the angle bisector at vertex v (between a and b) with the shape boundary. */
+  | { t: 'bisectHit'; v: Ref; a: Ref; b: Ref; shape: string }
+  /** Hit with the boundary of the parallel / perpendicular to a-b through `from`. */
+  | { t: 'dirHit'; from: Ref; a: Ref; b: Ref; mode: 'par' | 'perp'; sign: 1 | -1; shape: string; plane?: ConstructionPlane }
+  /** Foot of the perpendicular from `from` on line a-b. */
+  | { t: 'foot'; from: Ref; a: Ref; b: Ref }
+  /** at + dist * rot90(unit(toward - at)) */
+  | { t: 'perpAt'; at: Ref; toward: Ref; dist: number; plane?: ConstructionPlane }
+  /** Crossing of the line a-b with the line c-d (2D figures only). Follows both lines when the figure changes. */
+  | { t: 'cross'; a: Ref; b: Ref; c: Ref; d: Ref }
+  /** Crossing of the infinite line a-b with a circle. `which` picks the intersection ordered along a→b. */
+  | { t: 'lineCircle'; a: Ref; b: Ref; shape: string; which: 0 | 1 }
+  /** Point on a circle at a local angle (degrees, rotates with the shape). */
+  | { t: 'circ'; shape: string; angle: number };
+
+export type AnchorKey = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+
+export interface ConPoint {
+  id: string;
+  /** Canonical English name; '' for helper points that have no label. */
+  name: string;
+  showLabel: boolean;
+  dot: boolean;
+  def: PointDef;
+  /** When set, this point is one of the nine bbox/centre anchors of its shape. */
+  anchor?: AnchorKey;
+  nudge?: Vec;
+  nudgeByLang?: Partial<Record<Lang, Vec>>;
+}
+
+export interface ConLine {
+  id: string;
+  a: Ref;
+  b: Ref;
+  dashed: boolean;
+  /** Optional circular arc joining a→b. Missing means a straight segment. */
+  curve?: 'arc';
+  arcFraction?: 0.25 | 0.5 | 0.75;
+  arcSide?: 1 | -1;
+  /** Arrow position(s) on this line. */
+  arrow?: 'none' | 'start' | 'end' | 'both' | 'middle';
+  /** Line width relative to the global stroke. */
+  weight?: number;
+  /** Smart force arrow: labelled F / ق, numbered when several exist. */
+  kind?: 'force';
+  label: SideLabel;
+  nudge?: Vec;
+  nudgeByLang?: Partial<Record<Lang, Vec>>;
+}
+
+/** Marks drawn on the figure: right-angle squares, equal-side ticks, parallel arrows. */
+export type ConMark =
+  | { id: string; kind: 'right'; at: Ref; a: Ref; b: Ref }
+  | { id: string; kind: 'tick' | 'arrow'; a: Ref; b: Ref; n: number }
+  | { id: string; kind: 'attachment'; item: 'wall' | 'hinge' | 'particle' | 'block'; at: Ref; a: Ref; b: Ref; side: 1 | -1; size?: number };
+
+export interface StyleSettings {
+  stroke: number; // px at canvas scale
+  fontSize: number;
+  markSize: number;
+  arcRadius: number;
+  dotRadius: number;
+  fill: number; // 0..1 portion of the canvas the figure group may occupy
+  /** Arabic letter for D: false = د, true = ء */
+  dAsHamza: boolean;
+  /** Use italic for English letters (as in Nagwa samples). */
+  italicLetters: boolean;
+}
+
+export interface CanvasSize {
+  w: number;
+  h: number;
+}
+
+export interface SceneData {
+  canvas: CanvasSize;
+  shapes: ShapeInstance[];
+  points: ConPoint[];
+  lines: ConLine[];
+  marks: ConMark[];
+  style: StyleSettings;
+  /** px per scene unit. Recomputed on discrete edits, frozen while dragging. */
+  viewScale: number;
+}
+
+export type AxisCoord = {x:number;y:number;z:number};
+export interface AxisPoint {id:string;name:string;at:AxisCoord;showName:boolean;showCoordinates:boolean;coordinatePosition:'beside'|'below'}
+export interface AxisLine {id:string;kind:'line'|'vector';a:string;b:string;dashed:boolean}
+export interface AxisPlane {id:string;points:[string,string,string,string]}
+export type AxisRay = 'x+' | 'x-' | 'y+' | 'y-' | 'z+' | 'z-';
+export interface AxesSettings {
+  dimension:2|3; grid:boolean; numbers:boolean; step:number; showZero?:boolean;
+  /** Arabic image only: write negative numbers with the sign after the digits (٥−) instead of before (−٥). Defaults on. */
+  minusRight?:boolean;
+  /** Optional unit drawn after each tick number. `pi` / `\pi` render as π; other LaTeX names render as their symbol. Empty = plain numbers. */
+  tickUnit?:string;
+  /** Spacing between numbered labels. Defaults to `step`. */
+  numberStep?:number;
+  /** First numbered value after the origin (e.g. 0.5 then 1). Defaults to `numberStep`. */
+  numberStart?:number;
+  /** Scale of axis numbers relative to the figure labels. 1 = default. */
+  numberSize?:number;
+  /** Hide numbered labels on individual signed rays. */
+  hideRays?:AxisRay[];
+  equations?:AxisEquation[];
+  functions?:AxisFunction[];
+  front:ConstructionPlane; depthDirection:'down-left'|'down-right'|'up-left'|'up-right';
+  points:AxisPoint[];lines:AxisLine[];planes:AxisPlane[];
+}
+/** y = f(x) curve on 2D axes. `from`/`to` are optional domain limits (omitted = whole axis range). */
+export interface AxisFunction {id:string;expr:string;from?:number;to?:number;dashed:boolean;arrows:boolean;showLabel:boolean;label:string}
+export interface AxesTool {kind:'point'|'line'|'vector'|'plane';shape:string;picks:AxisCoord[];plane:ConstructionPlane;level:number;showCoordinates:boolean;coordinatePosition:'beside'|'below'}
+
+export type AxisEquation = {id:string;kind:'line'|'vector';origin:AxisCoord;direction:AxisCoord;dashed:boolean} | {id:string;kind:'plane';normal:AxisCoord;constant:number};

@@ -1,0 +1,5 @@
+﻿id,shape,canvas_size,canvas_width,canvas_height,params,names,show_dimensions
+figure_001,quad-square,3:4,,,s=5,A|B|C|D,true
+figure_002,tri-right,4:3,,,l1=4;l2=3,A|B|C,true
+figure_003,solid-cuboid,,1200,900,width=6;height=4;depth=3,A|B|C|D|E|F|G|H,true
+figure_004,circle,1:1,,,r=3,,false

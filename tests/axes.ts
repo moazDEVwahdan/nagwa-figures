@@ -1,0 +1,60 @@
+import { implicitLine, planePolygon } from '../src/core/axisEquations';
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { PRESETS_2D, PRESETS_3D, defaultAxes, presetRanges, projectAxes, unprojectAxes, clipAxisLine, planeOrder } from '../src/core/axes';
+import { addAxisItem, editAxisPoint, parseAxisNumber, patchAxes, pickAxisCoordinate, removeAxisPoint, startAxisTool } from '../src/core/axisActions';
+import { useStore } from '../src/core/store';
+import { loadProjectText, parseProjectText, projectText } from '../src/core/project';
+import { SceneSvg } from '../src/components/SceneSvg';
+import { cloneScene } from '../src/core/sceneClone';
+import { previewCsv } from '../src/core/csv';
+const st=()=>useStore.getState(),pt=(x:number,y:number,z=0)=>({x,y,z});
+assert.equal(PRESETS_2D.length,5);assert.equal(PRESETS_3D.length,20);
+assert.equal(new Set(PRESETS_3D.map(p=>[...p.long].sort().join())).size,20);
+for(const p of PRESETS_3D){const r=presetRanges(3,p.long);assert.equal(Object.values(r).filter(n=>Math.abs(n)===8).length,3);}
+for(const front of ['xy','xz','yz'] as const)for(const depthDirection of ['down-left','down-right','up-left','up-right'] as const)for(const plane of ['xy','xz','yz'] as const){const a={...defaultAxes(3),front,depthDirection},p=pt(1.2,-2.4,3.6),fixed=plane==='xy'?'z':plane==='xz'?'y':'x',q=unprojectAxes(projectAxes(p,a),a,plane,p[fixed]);assert.ok(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)<1e-10);}
+assert.equal(parseAxisNumber('−٢٫٥'),-2.5);assert.throws(()=>parseAxisNumber('1+2'));assert.throws(()=>parseAxisNumber(''));
+assert.equal(planeOrder([pt(0,0),pt(2,0),pt(2,2),pt(0,2)]).length,4);
+assert.throws(()=>planeOrder([pt(0,0),pt(1,1),pt(2,2),pt(0,2)]),/collinear/);
+assert.throws(()=>planeOrder([pt(0,0),pt(2,0),pt(2,2),pt(0,2,1)]),/coplanar/);
+assert.throws(()=>planeOrder([pt(0,0),pt(3,0),pt(0,3),pt(.5,.5)]),/convex/);
+st().addShape('axes-2d');let id=st().selectedId!;
+patchAxes(id,{grid:true});addAxisItem(id,'point',[pt(1,2)],{name:'A',showCoordinates:true,coordinatePosition:'below'});
+const before=projectText(),history=st().past.length;
+assert.throws(()=>addAxisItem(id,'point',[pt(1,2)]),/already/);assert.throws(()=>addAxisItem(id,'point',[pt(9,2)]),/outside/);assert.throws(()=>patchAxes(id,{}, {...st().shapes[0].params,xMax:.5}),/outside/);assert.throws(()=>patchAxes(id,{step:.001}),/Too many/);
+assert.equal(projectText(),before);assert.equal(st().past.length,history);
+addAxisItem(id,'line',[pt(1,2),pt(-1,-2)]);assert.throws(()=>addAxisItem(id,'line',[pt(0,0),pt(2,4)]),/already/);
+addAxisItem(id,'vector',[pt(1,2),pt(-1,-2)]);addAxisItem(id,'vector',[pt(-1,-2),pt(1,2)]);
+assert.equal(st().shapes[0].axes!.points.length,2);
+const clipped=clipAxisLine(pt(1,2),pt(-1,-2),st().shapes[0].params,2)!;assert.equal(Math.abs(clipped[0].y),5);assert.equal(Math.abs(clipped[1].y),5);
+const connected=projectText();removeAxisPoint(id,st().shapes[0].axes!.points[0].id);assert.equal(st().shapes[0].axes!.lines.length,0);st().undo();assert.equal(projectText(),connected);
+startAxisTool(id,'vector');pickAxisCoordinate(pt(0,1));assert.equal(st().axesTool!.picks.length,1);pickAxisCoordinate(pt(0,1));assert.equal(st().axesTool!.picks.length,1);pickAxisCoordinate(pt(2,1));assert.equal(st().axesTool,null);
+st().setRepeatTool(true);startAxisTool(id,'point');pickAxisCoordinate(pt(3,1));assert.equal(st().axesTool!.picks.length,0);st().cancelInteraction();st().setRepeatTool(false);
+st().setSeparateLabels(true);const pId=st().shapes[0].axes!.points[0].id;st().moveLabel('shape',id,'axis-coord:'+pId,'ar',{x:12,y:9});assert.equal(st().shapes[0].nudgeByLang?.en,undefined);
+const saved=projectText();st().clearAll();loadProjectText(saved);assert.equal(projectText(),saved);
+const invalid=JSON.parse(saved);invalid.scene.shapes[0].axes.points[0].at.x=8;assert.throws(()=>loadProjectText(JSON.stringify(invalid)),/outside/);assert.equal(projectText(),saved);
+const copy=cloneScene(parseProjectText(saved).scene);assert.notEqual(copy.shapes[0].id,id);copy.shapes[0].axes!.points[0].name='Changed';assert.equal(st().shapes[0].axes!.points[0].name,'A');
+const svg=(lang:'en'|'ar')=>renderToStaticMarkup(createElement(SceneSvg,{data:parseProjectText(projectText()).scene,lang}));
+const en=svg('en'),ar=svg('ar');assert.ok(en.includes('data-axis-grid'));assert.ok(ar.includes('٢'));assert.ok(ar.includes('direction="ltr"'));assert.ok(!/NaN|Infinity/.test(en+ar));assert.equal((en.match(/data-axis-line/g)||[]).length,4);
+assert.ok(svg('ar').includes('٥−')&&!svg('ar').includes('−٥'),'default: minus after the digit');patchAxes(id,{minusRight:false});assert.ok(!svg('ar').includes('٥−')&&svg('ar').includes('−٥'),'minus before the digit when switched off');patchAxes(id,{minusRight:true});{const r=svg('ar');assert.ok(r.includes('٥−')&&!r.includes('−٥'),'minus after the digit in Arabic');assert.ok(svg('en').includes('-5'),'English unchanged');}assert.throws(()=>patchAxes(id,{minusRight:'yes' as unknown as boolean}),/negative-sign/);patchAxes(id,{tickUnit:'\\pi'});{const enPi=svg('en'),arPi=svg('ar');assert.ok(enPi.includes('π')&&enPi.includes('2π')&&!enPi.includes('1π'));assert.ok(arPi.includes('π−'));}patchAxes(id,{tickUnit:'\\theta'});assert.ok(svg('en').includes('θ')&&!svg('en').includes('π'));patchAxes(id,{tickUnit:''});assert.throws(()=>patchAxes(id,{tickUnit:'x'.repeat(41)}),/Tick unit/);
+patchAxes(id,{numberStart:.5,numberStep:.5,numberSize:1.4,hideRays:['x-','y+']});
+{const numbered=renderToStaticMarkup(createElement(SceneSvg,{data:parseProjectText(projectText()).scene,lang:'en',interactive:true}));assert.ok(numbered.includes('data-axis-arrow'));assert.ok(!numbered.includes('markerEnd'));assert.ok(numbered.includes('>0.5<')&&numbered.includes('>1<')&&numbered.includes('>1.5<'));assert.ok(numbered.includes('data-label-key="tick:x:1"'));assert.ok(!numbered.includes('data-label-key="tick:x:-1"'));assert.ok(!numbered.includes('data-label-key="tick:y:1"'));}
+patchAxes(id,{numbers:false,grid:false});assert.ok(!svg('en').includes('data-axis-tick'));assert.ok(!svg('en').includes('data-axis-grid'));
+st().clearAll();st().addShape('axes-3d');id=st().selectedId!;
+addAxisItem(id,'plane',[pt(-1,-1,1),pt(1,-1,1),pt(1,1,2),pt(-1,1,2)],{showCoordinates:true});
+const planeSaved=projectText();assert.throws(()=>editAxisPoint(st().shapes[0],st().shapes[0].axes!.points[0].id,{at:pt(-1,-1,3)}),/coplanar/);assert.equal(projectText(),planeSaved);assert.throws(()=>patchAxes(id,{grid:true}),/only/);
+for(const front of ['xy','xz','yz'] as const){patchAxes(id,{front},undefined,true);assert.ok(svg('en').includes('data-axis-plane'));assert.ok(!svg('en').includes('data-axis-grid'));}
+startAxisTool(id,'plane');for(const p of [pt(-2,-2,-1),pt(2,-2,-1),pt(2,2,-1)])pickAxisCoordinate(p);const beforePlane=projectText();pickAxisCoordinate(pt(-2,2,0));assert.equal(st().axesTool!.picks.length,3);assert.equal(projectText(),beforePlane);pickAxisCoordinate(pt(-2,2,-1));assert.equal(st().axesTool,null);assert.equal(st().shapes[0].axes!.planes.length,2);st().undo();assert.equal(projectText(),beforePlane);
+addAxisItem(id,'line',[pt(-1,-1,1),pt(1,1,2)]);const c3=clipAxisLine(pt(-1,-1,1),pt(1,1,2),st().shapes[0].params,3)!;assert.ok(c3.every(p=>Math.abs(p.x)<=5&&Math.abs(p.y)<=5&&Math.abs(p.z)<=5));
+loadProjectText(projectText());st().duplicateShape(id);assert.equal(st().shapes.length,2);st().shapes[1].axes!.points[0].name='Copy';assert.notEqual(st().shapes[0].axes!.points[0].name,'Copy');
+const csv=previewCsv('id,shape,params\na,axes-2d,xMin=-4;xMax=8;yMin=-8;yMax=4\nb,axes-3d,zMin=-4;zMax=8');assert.equal(csv.issues.length,0);assert.equal(csv.rows.length,2);
+console.log('PASS: all axes presets, 3D inverse projections, clipping, coordinate/plane/duplicate validation, transactional edits, picking/repeat/cancel, dependencies, Undo, persistence, independent custom copies, CSV and bilingual rendering.');
+
+const sid=st().shapes[0].id,params=st().shapes[0].params;
+const cubePlane=planePolygon({x:1,y:1,z:1},0,params);assert.equal(cubePlane.length,6);assert.ok(cubePlane.every(p=>Math.abs(p.x+p.y+p.z)<1e-8));assert.equal(planePolygon({x:0,y:0,z:1},20,params).length,0);
+patchAxes(sid,{equations:[{id:'plane-eq',kind:'plane',normal:pt(0,0,1),constant:2},{id:'line-eq',kind:'line',origin:pt(50,0,0),direction:pt(1,0,0),dashed:false},{id:'vector-eq',kind:'vector',origin:pt(0,0,0),direction:pt(2,1,3),dashed:false}]});
+const eqSave=projectText(),eqHistory=st().past.length;assert.throws(()=>patchAxes(sid,{equations:[{id:'bad',kind:'plane',normal:pt(0,0,0),constant:2}]}),/nonzero/);assert.throws(()=>patchAxes(sid,{equations:[{id:'bad',kind:'plane',normal:pt(0,0,1),constant:20}]}),/intersect/);assert.throws(()=>patchAxes(sid,{equations:[{id:'bad',kind:'vector',origin:pt(0,0,0),direction:pt(9,0,0),dashed:false}]}),/outside/);assert.equal(projectText(),eqSave);assert.equal(st().past.length,eqHistory);
+loadProjectText(eqSave);assert.equal(projectText(),eqSave);assert.ok(svg('en').includes('data-axis-equation="plane"'));assert.equal(implicitLine(1,0,2).origin.x,2);assert.throws(()=>implicitLine(0,0,2),/nonzero/);
+patchAxes(sid,{numbers:false,showZero:true});const zeros=(svg('en').match(/>0<\/text>/g)||[]).length;patchAxes(sid,{showZero:false});assert.equal((svg('en').match(/>0<\/text>/g)||[]).length,zeros-1);st().setLockAll(false);st().moveLabel('shape',sid,'axis:zero','en',{x:30,y:20});assert.ok(st().shapes[0].nudgeByLang?.en?.['axis:zero']||st().shapes[0].nudge['axis:zero']);
+console.log('PASS: clipped equation planes/lines, finite vectors, zero visibility, transactional validation and equation persistence.');
