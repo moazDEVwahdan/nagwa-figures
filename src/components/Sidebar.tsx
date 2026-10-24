@@ -10,17 +10,11 @@ import { useClipStore } from '../core/clips';
 import { useSymbolStore } from '../core/symbols';
 import { useStore } from '../core/store';
 import { TOOLS, TOOL_BY_ID, type ToolGroup } from '../core/tools';
-import type { AnchorKey, DrawingKit, ShapeInstance } from '../core/types';
+import type { AnchorKey, ShapeInstance } from '../core/types';
 import { ShapeIcon } from './ShapeIcon';
 import { Tooltip } from './Tooltip';
 
-const GEO_GROUPS = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids'] as const;
-const FREE_GROUPS = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids', 'Axes', 'Mechanics'] as const;
-const KITS: { id: DrawingKit; label: string; tip: string }[] = [
-  { id: 'geometry', label: 'Geometry', tip: 'Triangles, polygons, circles and 3D solids.' },
-  { id: 'mechanics', label: 'Mechanics', tip: 'Particles, rods, pulleys, forces and supports.' },
-  { id: 'free', label: 'Free drawing', tip: 'Every built-in shape: geometry, axes and mechanics.' },
-];
+const SHAPE_FAMILIES = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids', 'Axes', 'Mechanics'] as const;
 
 const ASPECTS: { label: string; w: number; h: number }[] = [
   { label: '3:4', w: 900, h: 1200 },
@@ -99,6 +93,7 @@ function ToolOptions({ group }: { group: ToolGroup }) {
             <label><span>Angle</span><input type="number" value={o.angle} onChange={(e) => set({ angle: Number(e.target.value) || 0 })} /></label>
             <label><span>Dist.</span><input type="number" min={0} step="any" value={o.dist} disabled={o.hit} onChange={(e) => set({ dist: Number(e.target.value) })} /></label>
           </div>
+          <div className="muted small">Or click the destination on the canvas. Hold Shift while moving to snap to 0° / 45° / 90° / 135° …</div>
           <label className="check"><input type="checkbox" checked={o.hit} onChange={(e) => set({ hit: e.target.checked })} />Stop where it meets the figure</label>
           <label className="check"><input type="checkbox" checked={o.connect} onChange={(e) => set({ connect: e.target.checked })} />Draw the line to it</label>
         </>
@@ -107,7 +102,7 @@ function ToolOptions({ group }: { group: ToolGroup }) {
         <>
         <label className="check"><input type="checkbox" checked={o.dashed} onChange={(e) => set({ dashed: e.target.checked })} />Dashed</label>
         {tool==='segment'&&<label><span>Arrow</span><select value={o.arrow} onChange={e=>set({arrow:e.target.value as typeof o.arrow})}><option value="none">No arrow</option><option value="start">At start</option><option value="end">At end</option><option value="both">Both ends</option><option value="middle">In the middle</option></select></label>}
-        {tool==='force-line'&&<label className="slider"><span>Force line weight <b>{o.lineWeight.toFixed(1)}×</b></span><input type="range" min={.5} max={4} step={.1} value={o.lineWeight} onChange={e=>set({lineWeight:Number(e.target.value)})}/></label>}
+        {tool==='force-line'&&<><label className="slider"><span>Force line weight <b>{o.lineWeight.toFixed(1)}×</b></span><input type="range" min={.5} max={4} step={.1} value={o.lineWeight} onChange={e=>set({lineWeight:Number(e.target.value)})}/></label><div className="muted small">Hold Shift after the start point to snap the end to 0° / 45° / 90° … A free force (not between two existing points) draws the arrow in the middle.</div></>}
         </>
       )}
       {tool==='arc'&&<><div className="chips">{([.25,.5,.75] as const).map(f=><button key={f} className={`chip sm ${o.arcFraction===f?'on':''}`} onClick={()=>set({arcFraction:f})}>{f===.25?'¼':f===.5?'½':'¾'} circle</button>)}</div><div className="chips"><button className={`chip sm ${o.arcSide===1?'on':''}`} onClick={()=>set({arcSide:1})}>Side 1</button><button className={`chip sm ${o.arcSide===-1?'on':''}`} onClick={()=>set({arcSide:-1})}>Side 2</button></div><label className="check"><input type="checkbox" checked={o.dashed} onChange={e=>set({dashed:e.target.checked})}/>Dashed</label></>}
@@ -178,8 +173,8 @@ function toolsFor(shape: ShapeInstance): string[] {
     const geo=geometryOf(shape);
     return [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
   }
-  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent'];
-  const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark'];
+  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line'];
+  const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line'];
   if (def.kind === 'triangle') return [...withSides, 'altitude', 'median'];
   if (def.kind === 'solid') {
     const faces = geometryOf(shape).solid?.faces ?? [];
@@ -200,17 +195,10 @@ export function Sidebar() {
   const selected=useStore(s=>s.shapes.find(q=>q.id===s.selectedId));
   const symbolCount=useSymbolStore(s=>s.symbols.length);
   const clipCount=useClipStore(s=>s.clips.length);
-  const drawingKit=useStore(s=>s.drawingKit);
-  const baseAllowed=selected?toolsFor(selected):[];
-  const allowed=drawingKit!=='geometry'&&!baseAllowed.includes('force-line')?[...baseAllowed,'force-line']:baseAllowed;
+  const allowed=selected?toolsFor(selected):[];
   const allowedKey=allowed.join(',');
   const hasSolids = !!selected?.solid;
-  const families = drawingKit === 'free' ? FREE_GROUPS : GEO_GROUPS;
   const [shapeFamily,setShapeFamily]=useState<string>('Quadrilaterals');
-  useEffect(()=>{
-    const allowed = drawingKit === 'free' ? FREE_GROUPS : GEO_GROUPS;
-    if (!(allowed as readonly string[]).includes(shapeFamily)) setShapeFamily(allowed[0]);
-  }, [drawingKit, shapeFamily]);
   useEffect(()=>{if(tool&&!allowedKey.split(',').includes(tool))setTool(null);},[tool,allowedKey,setTool]);
   const [cw, setCw] = useState<string | null>(null);
   const [ch, setCh] = useState<string | null>(null);
@@ -228,7 +216,7 @@ export function Sidebar() {
     <>
       <div className="grid">
         {SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}
-        <Tooltip tip="Pick a start and an endpoint. An empty end gets an arrow tip; a point on another shape gets a mid-arrow on that segment.">
+        <Tooltip tip="Click a start point, then an end. Hold Shift to snap to 0° / 45° / 90°. A free force uses a middle arrow.">
           <button className={`tile ${tool==='force-line'?'on':''}`} onClick={()=>{ const next=tool==='force-line'?null:'force-line'; setTool(next); if(next) setPane('tools'); }}>
             <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
               <path d="M3 12h13"/>
@@ -296,7 +284,7 @@ export function Sidebar() {
       <div className="sidebar-tabs" role="tablist" aria-label="Left panel">
         <button type="button" role="tab" className={`sidebar-tab ${pane==='setup'?'on':''}`} aria-selected={pane==='setup'} onClick={()=>setPane('setup')}>Setup</button>
         <button type="button" role="tab" className={`sidebar-tab ${pane==='shapes'?'on':''}`} aria-selected={pane==='shapes'} onClick={()=>setPane('shapes')}>Shapes</button>
-        <button type="button" role="tab" className={`sidebar-tab ${pane==='tools'?'on':''}`} aria-selected={pane==='tools'} onClick={()=>setPane('tools')}>Tools</button>
+        <button type="button" role="tab" className={`sidebar-tab ${pane==='tools'?'on':''}`} aria-selected={pane==='tools'} onClick={()=>setPane('tools')}>Constructions</button>
       </div>
       <div className="sidebar-scroll">
         {pane==='setup' && (
@@ -308,22 +296,9 @@ export function Sidebar() {
 
         {pane==='shapes' && (
           <>
-            <div className="shape-families" aria-label="Drawing kit">{KITS.map(k=><Tooltip key={k.id} tip={k.tip}><button className={`shape-family ${k.id===drawingKit?'on':''}`} aria-pressed={k.id===drawingKit} onClick={()=>useStore.getState().setDrawingKit(k.id)}>{k.label}</button></Tooltip>)}</div>
-            {drawingKit==='mechanics' ? (
-              <>
-                <p className="family-caption">Click a body to add it. Force, wall and hinge also live on a selected figure.</p>
-                {mechanicsTiles}
-              </>
-            ) : (
-              <>
-                <div className="shape-families" aria-label="Shape families">{families.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length+(g==='Mechanics'?1:0)}</span></button>)}</div>
-                <p className="family-caption">Add a {shapeFamily==='3D solids'?'solid':shapeFamily==='Mechanics'?'mechanics part':'shape'}</p>
-                {shapeFamily==='Mechanics'?mechanicsTiles:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
-              </>
-            )}
-            {drawingKit==='geometry'&&<Section title="Axes" count={SHAPE_DEFS.filter(d=>d.group==='Axes').length} open={false}>
-              <div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Axes').map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>
-            </Section>}
+            <div className="shape-families" aria-label="Shape families">{SHAPE_FAMILIES.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length+(g==='Mechanics'?1:0)}</span></button>)}</div>
+            <p className="family-caption">Mix any categories in one drawing. Add a {shapeFamily==='3D solids'?'solid':shapeFamily==='Mechanics'?'mechanics part':shapeFamily==='Axes'?'set of axes':'shape'}.</p>
+            {shapeFamily==='Mechanics'?mechanicsTiles:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
             <Section title="Symbols" count={symbolCount} open={false}><SymbolsPanel /></Section>
             <Section title="Picture stamps" count={clipCount} open={false}><ClipsPanel /></Section>
             {!customMode&&<Section title="Custom shapes" open={false}><CustomShapePicker /></Section>}
@@ -333,7 +308,7 @@ export function Sidebar() {
         {pane==='tools' && (
           selected&&!selected.symbol ? (
             selected.axes ? <AxesConstructions key={selected.id} s={selected}/> : <>
-              <div className="muted small">{hasSolids ? 'Tools for this solid. Pick a plane or face if needed.' : 'Tools for the selected shape. Esc returns to select / move.'}</div>
+              <div className="muted small">{hasSolids ? 'Constructions for this solid. Pick a plane or face if needed.' : 'Constructions for the selected shape. Esc returns to select / move.'}</div>
               {canHaveAnchors(selected)&&<AnchorPad shape={selected}/>}
               {TOOL_GROUPS.map((g) => {
                 const list=TOOLS.filter((t) => t.group === g && allowed.includes(t.id));
@@ -355,7 +330,7 @@ export function Sidebar() {
                 );
               })}
             </>
-          ) : <p className="muted small">Select a figure first, then its construction tools appear here.</p>
+          ) : <p className="muted small">Select a figure first, then its constructions appear here.</p>
         )}
       </div>
     </aside>

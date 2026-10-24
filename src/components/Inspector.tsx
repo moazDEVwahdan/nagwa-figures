@@ -316,7 +316,18 @@ function ShapePanel({ s, dAsHamza, patch, onDelete, onDup }: { s: ShapeInstance;
             ))}
           </div>
 
-          {!geo.solid && <>
+          {!geo.solid && s.defId === 'mech-wedge' && <>
+          <div className="group-title">Angle at the base</div>
+          <div className="rows">
+            <div className="row-item">
+              <label className="check tiny"><input type="checkbox" checked={s.angles[0]?.show ?? false} onChange={(e) => setArr('angles', 0, { ...(s.angles[0] ?? { show: false, text: '', arc: true }), show: e.target.checked })} /><b>Show</b></label>
+              <TextField value={s.angles[0]?.text ?? ''} placeholder="any label (or auto)" onCommit={(t) => setArr('angles', 0, { ...(s.angles[0] ?? { show: true, text: '', arc: true }), text: t, show: true })} />
+              <label className="check tiny"><input type="checkbox" checked={s.angles[0]?.arc ?? true} onChange={(e) => setArr('angles', 0, { ...(s.angles[0] ?? { show: true, text: '', arc: true }), arc: e.target.checked })} />arc</label>
+            </div>
+          </div>
+          <div className="muted small">The label can be any value, even if it is not the true slope angle. A horizontal base is drawn from the lower end under the incline.</div>
+          </>}
+          {!geo.solid && s.defId !== 'mech-wedge' && <>
           <div className="group-title">Angles</div>
           <div className="rows">
             {s.angles.map((an, i) => (

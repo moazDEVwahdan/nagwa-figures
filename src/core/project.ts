@@ -59,6 +59,7 @@ export function parseProjectText(text: string): ProjectDocument {
       const required=clip?.language==='both'?['ar','en']:[clip?.language];
       if(!clip||typeof clip.libraryId!=='string'||!clip.libraryId||typeof clip.name!=='string'||!clip.name||!['ar','en','both'].includes(clip.language)||!finite(clip.threshold)||clip.threshold<0||clip.threshold>255||!clip.variants||!required.every((lang:string)=>validRaster(clip.variants[lang]))||Object.entries(clip.variants).some(([lang,v])=>!['ar','en'].includes(lang)||!validRaster(v)))fail();
     } else if(s.clip!==undefined)fail();
+    if (s.sit !== undefined && (!vec(s.sit.at) || !vec(s.sit.along))) fail();
     if (def?.kind === 'solid') {
       const solid = s.solid;
       if (!solid || !['cabinet', 'orthographic'].includes(solid.projection) || !finite(solid.angle) || solid.angle < 5 || solid.angle > 80 || !finite(solid.depth) || solid.depth < 0.1 || solid.depth > 1 || !finite(solid.yaw) || Math.abs(solid.yaw) > 360) fail();

@@ -2,7 +2,7 @@ import { validateAxes } from './axes';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
 import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
 import { fitScene, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
@@ -83,6 +83,7 @@ interface Store extends SceneData {
   setTool: (id: string | null) => void;
   setToolOpts: (p: Partial<ToolOpts>) => void;
   pickTarget: (t: Target) => void;
+  ensureLocalPoint: (shapeId: string, x: number, y: number) => { p: string };
   notify: (kind: 'error' | 'info', text: string) => void;
   clearNotice: () => void;
 
@@ -238,7 +239,7 @@ export const useStore = create<Store>((set, get) => {
       const src = d.shapes.find((s) => s.id === id);
       if (!src) return;
       push();
-      const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid() }));
+      const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
       const placed = placeNextTo(d.shapes, copy);
       const next = fitScene({ ...d, shapes: [...d.shapes, placed] });
       set({ ...next, selectedId: placed.id,axesTool:null,tool:null,picks:[] });
@@ -250,7 +251,7 @@ export const useStore = create<Store>((set, get) => {
       const d = data();
       const old = d.shapes.find(s => s.id === id);
       const topologyChanged = !!old?.solid && patch.params?.n !== undefined && patch.params.n !== old.params.n;
-      const shapes = d.shapes.map((s) => (s.id === id ? syncArrays({ ...s, ...patch, ...(topologyChanged ? { sides: [], nudge: {}, nudgeByLang: undefined } : {}) }) : s));
+      const shapes = d.shapes.map((s) => (s.id === id ? syncArrays(mergeShapePatch(s, { ...patch, ...(topologyChanged ? { sides: [], nudge: {}, nudgeByLang: undefined } : {}) })) : s));
       let next: SceneData = { ...d, shapes };
       if (topologyChanged) {
         next = pruneUnresolved({ ...next,
@@ -264,7 +265,15 @@ export const useStore = create<Store>((set, get) => {
       if (topologyChanged) get().notify('info', 'Base sides changed: dependent constructions and edge labels were reset. Ctrl+Z restores them.');
     },
     beginDrag: () => push(),
-    dragShape: (id, patch) => set({ shapes: get().shapes.map((s) => (s.id === id ? { ...s, ...patch } : s)) }),
+    dragShape: (id, patch) => set({ shapes: get().shapes.map((s) => (s.id === id ? mergeShapePatch(s, patch) : s)) }),
+    ensureLocalPoint: (shapeId, x, y) => {
+      const d = data();
+      const hit = d.points.find(p => p.def.t === 'local' && p.def.shape === shapeId && Math.hypot(p.def.x - x, p.def.y - y) < 1e-3);
+      if (hit) return { p: hit.id };
+      const p: ConPoint = { id: uid(), name: '', showLabel: false, dot: false, def: { t: 'local', shape: shapeId, x, y } };
+      set({ points: [...d.points, p] });
+      return { p: p.id };
+    },
     dragPointLabel: (id, nudge) => set({ points: get().points.map((p) => (p.id === id ? { ...p, nudge } : p)) }),
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {

@@ -1,6 +1,7 @@
 import { unprojectAxes, projectAxes } from '../core/axes';
 import { pickAxisCoordinate } from '../core/axisActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { cardinalGuide, snapFreeToCardinal, targetScenePos } from '../core/angleSnap';
 import { fromUnits, toUnits, placeShape } from '../core/scene';
 import { useStore } from '../core/store';
 import { TOOL_BY_ID, type Target } from '../core/tools';
@@ -115,6 +116,14 @@ export function Preview({ lang }: { lang: Lang }) {
       const k = ((p.x - pa.x) * ab.x + (p.y - pa.y) * ab.y) / (ab.x * ab.x + ab.y * ab.y || 1);
       return { kind: 'line', a, b, k: Math.max(0, Math.min(1, k)) };
     }
+    if (hotEl && kind === 'snap') {
+      const shape = hotEl.getAttribute('data-shape') ?? '';
+      const x = Number(hotEl.getAttribute('data-x')), y = Number(hotEl.getAttribute('data-y'));
+      if (!shape || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const step = st.tool ? TOOL_BY_ID[st.tool].steps[st.picks.length] : null;
+      if (step === 'point') return { kind: 'point', ref: st.ensureLocalPoint(shape, x, y) };
+      return { kind: 'free', shape, x, y };
+    }
     if (hotEl && kind === 'c') {
       const s = st.shapes.find((x) => x.id === hotEl.getAttribute('data-shape'));
       if (!s) return null;
@@ -156,7 +165,11 @@ export function Preview({ lang }: { lang: Lang }) {
     if (st.tool) {
       if (!st.shapes.length) return st.notify('error', 'Add a shape first.');
       st.setToolOpts({ shift: e.shiftKey });
-      const t = targetFrom(e, st);
+      let t = targetFrom(e, st);
+      const snapTools = st.tool === 'force-line' || st.tool === 'rel-point';
+      if (e.shiftKey && snapTools && st.picks.length === 1 && t?.kind === 'free') {
+        t = snapFreeToCardinal({ canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale }, st.picks[0], t);
+      }
       if (t) st.pickTarget(t);
       return;
     }
@@ -208,7 +221,30 @@ export function Preview({ lang }: { lang: Lang }) {
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
   };
 
+  const hover = useRef<Vec | null>(null);
+  const [guide, setGuide] = useState<{ originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[] } | null>(null);
+  const refreshGuide = useCallback((shift: boolean) => {
+    const st = useStore.getState();
+    const p = hover.current;
+    const snapTools = st.tool === 'force-line' || st.tool === 'rel-point';
+    if (!p || !snapTools || st.picks.length !== 1) { setGuide(null); return; }
+    const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
+    const origin = targetScenePos(data, st.picks[0]);
+    if (!origin) { setGuide(null); return; }
+    if (!shift) { setGuide(null); return; }
+    const g = cardinalGuide(data, origin, p, true);
+    setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays });
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Shift') refreshGuide(e.type === 'keydown'); };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); };
+  }, [refreshGuide, tool, picks]);
+
   const onMove = (e: React.PointerEvent) => {
+    hover.current = toSvg(e);
+    refreshGuide(e.shiftKey);
     const d = drag.current;
     if (!d || e.pointerId!==d.pointerId) return;
     if((e.buttons&1)===0){stopDrag();return;}
@@ -285,7 +321,7 @@ export function Preview({ lang }: { lang: Lang }) {
           onLostPointerCapture={onUp}
           onDoubleClick={onDouble}
         >
-          <SceneSvg axesTool={axesTool} data={data} lang={lang} interactive selectedId={selectedId} hot={step} picks={picks} lockAll={lockAll} className="scene-svg" />
+          <SceneSvg axesTool={axesTool} data={data} lang={lang} interactive selectedId={selectedId} hot={step} picks={picks} angleGuide={guide} lockAll={lockAll} className="scene-svg" />
           {shapes.length === 0 && <div className="empty-hint">Pick a shape from the left panel</div>}
         </div>
       </div>

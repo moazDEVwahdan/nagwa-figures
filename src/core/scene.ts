@@ -48,7 +48,7 @@ export function newShape(defId: string): ShapeInstance {
   const geo = def.build(params);
   const n = def.kind==='axes'?0:geo.points.length;
   const sideCount = geo.solid?.edges.length ?? (geo.open ? Math.max(0, n - 1) : n);
-  const particle = def.id === 'mech-particle' || def.id === 'mech-pulley' || def.id === 'mech-roller';
+  const particle = def.id === 'mech-particle' || def.id === 'mech-roller';
   return {
     id: uid(),
     defId,
@@ -131,7 +131,21 @@ export function sitOnPoint(shape: ShapeInstance, at: Vec, along: Vec): ShapeInst
       return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...ys) };
     })();
   const t = (rotation * Math.PI) / 180, sx = foot.x * shape.scale, sy = foot.y * shape.scale;
-  return { ...shape, rotation, offset: { x: at.x - (sx * Math.cos(t) - sy * Math.sin(t)), y: at.y - (sx * Math.sin(t) + sy * Math.cos(t)) } };
+  return { ...shape, rotation, offset: { x: at.x - (sx * Math.cos(t) - sy * Math.sin(t)), y: at.y - (sx * Math.sin(t) + sy * Math.cos(t)) }, sit: { at, along } };
+}
+
+export function applySit(s: ShapeInstance): ShapeInstance {
+  return s.sit ? sitOnPoint(s, s.sit.at, s.sit.along) : s;
+}
+
+/** Keep contact when resizing a sitting body; drop sit when the body is moved or rotated by hand. */
+export function mergeShapePatch(s: ShapeInstance, patch: Partial<ShapeInstance>): ShapeInstance {
+  const next = { ...s, ...patch };
+  const resized = patch.scale !== undefined || patch.params !== undefined;
+  const moved = patch.offset !== undefined || patch.rotation !== undefined;
+  if (moved && !resized) return { ...next, sit: undefined };
+  if (next.sit && resized) return sitOnPoint(next, next.sit.at, next.sit.along);
+  return next;
 }
 
 export function toUnits(s: ShapeInstance, p: Vec): Vec {

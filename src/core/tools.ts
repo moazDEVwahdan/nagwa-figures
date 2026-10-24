@@ -1,6 +1,7 @@
 import { allPointRefs, spatialDef, spatialRef } from './world';
 import type { Vec3 } from './shapes3d';
 import { sub3, mul3, unit3, length3, foot3, perpendicular3, solidHits, unprojectPlane } from './spatial';
+import { targetScenePos } from './angleSnap';
 import { geometryOf, newShape, sitOnPoint, uid } from './scene';
 import type { ConLine, ConMark, ConPoint, ConstructionPlane, PointDef, Ref, SceneData, ShapeInstance, Vec } from './types';
 import {
@@ -495,19 +496,26 @@ export const TOOLS: ToolDef[] = [
     id: 'rel-point',
     label: 'Point from a point',
     group: 'Points',
-    tip: 'A new point at a chosen angle from a point (0° = horizontal, 90° = vertical, 30/45/60 …), either at a distance or where it meets the figure.',
-    steps: ['point'],
-    prompts: ['Click the point to measure from (set the angle and distance below first)'],
-    run: (d, [t], o) =>
+    tip: 'Click the origin, then the new location. Hold Shift while moving to snap to 0° / 45° / 90° …',
+    steps: ['point', 'pointOrCanvas'],
+    prompts: ['Click the point to measure from', 'Click the new location (Shift snaps to 0° / 45° / 90° …)'],
+    run: (d, picks, o) =>
       run(d, (b) => {
-        const from = P(t);
+        const from = P(picks[0]);
+        let angle = o.angle, dist = o.dist;
+        if (picks[1]) {
+          const A = b.pos(from);
+          const B = targetScenePos(d, picks[1]) ?? fail('Could not read that location.');
+          dist = Math.hypot(B.x - A.x, B.y - A.y);
+          angle = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
+          if (!(dist > 1e-6)) fail('The two positions are the same point.');
+        } else if (!o.hit && !(dist > 0)) fail('Enter a distance greater than 0.');
         let target: Ref;
         if (o.hit) {
           const shape = b.owner(from) ?? b.data.shapes[0]?.id ?? fail('Add a shape first.');
-          target = b.addPoint({ t: 'rayHit', from, angle: o.angle, shape, plane: o.plane }, true);
+          target = b.addPoint({ t: 'rayHit', from, angle, shape, plane: o.plane }, true);
         } else {
-          if (!(o.dist > 0)) fail('Enter a distance greater than 0.');
-          target = b.addPoint({ t: 'offset', from, angle: o.angle, dist: o.dist, plane: o.plane }, true);
+          target = b.addPoint({ t: 'offset', from, angle, dist, plane: o.plane }, true);
         }
         if (o.connect) b.addLine(from, target, { silent: true });
       }),
@@ -534,14 +542,15 @@ export const TOOLS: ToolDef[] = [
     id:'force-line',
     label:'Smart force',
     group:'Lines',
-    tip:'Start at a point. A free endpoint gets an end arrow; a point on another shape gets a middle arrow.',
+    tip:'Start at a point, then click the end. Hold Shift to snap to 0° / 45° / 90°. A free force uses a middle arrow.',
     steps:['point','pointOrCanvas'],
-    prompts:['Click the force start point','Click a free endpoint or a point/side on another shape'],
+    prompts:['Click the force start point','Click the end (Shift snaps to 0° / 45° / 90° …)'],
     run:(d,[from,to],o)=>run(d,b=>{
       const a=P(from),end=targetRef(b,to,false);
       const start=ownerOfRef(b.data,a);
       const other=to.kind==='free'?start:ownerOfRef(b.data,end);
-      b.addLine(a,end,{dashed:o.dashed,arrow:to.kind!=='free'&&other&&other!==start?'middle':'end',weight:o.lineWeight,force:true});
+      const betweenPoints=from.kind==='point'&&to.kind==='point';
+      b.addLine(a,end,{dashed:o.dashed,arrow:betweenPoints?(other&&other!==start?'middle':'end'):'middle',weight:o.lineWeight,force:true});
     }),
   },
   {

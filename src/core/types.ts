@@ -18,6 +18,9 @@ export type ShapeKind =
   | 'clip';
 export type DrawingKit = 'geometry' | 'mechanics' | 'free';
 
+/** Particle/block sitting on a support: scale/size keep this contact while the body grows into free space. */
+export type SitContact = { at: Vec; along: Vec };
+
 export interface SideLabel {
   /** Text shown on the side. Empty string = hidden. */
   text: string;
@@ -106,6 +109,7 @@ export interface ShapeInstance {
   center: { show: boolean; name: string };
   /** When true this shape's labels (and the constructions attached to it) cannot be dragged. */
   locked: boolean;
+  sit?: SitContact;
 }
 
 /** A reference to a point: shape vertex, circle centre, or a construction point. */

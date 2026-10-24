@@ -27,7 +27,7 @@ function recenter(geo: Geometry): Geometry {
 }
 
 /** Short 45° hatch ticks on one side of a supporting line (not perpendicular). */
-function hatch(from: Vec, to: Vec, side: 1 | -1, step = 0.45, len = 0.55): GeoStroke[] {
+function hatch(from: Vec, to: Vec, side: 1 | -1, step = 0.45, len = 0.28): GeoStroke[] {
   const dx = to.x - from.x, dy = to.y - from.y, L = Math.hypot(dx, dy) || 1;
   const ux = dx / L, uy = dy / L, nx = -uy * side, ny = ux * side;
   const hx = (ux + nx) * Math.SQRT1_2, hy = (uy + ny) * Math.SQRT1_2;
@@ -122,6 +122,7 @@ export const MECHANICS_DEFS: ShapeDef[] = [
         points: [{ x: -r, y: 0 }, { x: r, y: 0 }],
         open: true,
         circle: { r, cx: c.x, cy: c.y },
+        circles: [{ r: r * 0.55, cx: c.x, cy: c.y }],
         strokes: [
           { pts: [{ x: -r * 0.35, y: r * 0.75 }, top, { x: r * 0.35, y: r * 0.75 }] },
           { pts: [{ x: -0.7, y: top.y }, { x: 0.7, y: top.y }] },
@@ -142,7 +143,7 @@ export const MECHANICS_DEFS: ShapeDef[] = [
         points: [{ x: 0, y: 0 }],
         open: true,
         circle: { r, cx: 0, cy: 0 },
-        strokes: [{ pts: [A, B] }, ...hatch(A, B, -1, 0.4, 0.35)],
+        strokes: [{ pts: [A, B] }, ...hatch(A, B, -1, 0.4, 0.22)],
       });
     },
   },

@@ -13,6 +13,7 @@ import { formatNumber, localizeName, localizeText, toArabicDigits, unitLabel } f
 import { placeShape, type Placed } from '../core/scene';
 import { interiorAngles } from '../core/shapes2d';
 import type { StepKind, Target } from '../core/tools';
+import { forceSnapLocals } from '../core/forceSnaps';
 import { findCircleHits, findCrossings, type PixelCircle, type PixelSegment } from '../core/intersections';
 import type { Lang, Ref, SceneData, ShapeInstance, StyleSettings, Vec } from '../core/types';
 import { allPointRefs, buildWorld, ownerOfDef, ownerOfRef, spatialRef, refKey, toPx } from '../core/world';
@@ -26,6 +27,7 @@ interface Props {
   /** current construction step -> draws click hotspots */
   hot?: StepKind | null;
   picks?: Target[];
+  angleGuide?: { originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[] } | null;
   lockAll?: boolean;
   /** extra CSS (embedded @font-face when exporting) */
   css?: string;
@@ -48,7 +50,7 @@ export function boundsPx(p: Placed): { x: number; y: number; w: number; h: numbe
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
-export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId = null, hot = null, picks = [], lockAll = false, css, className, style }: Props) {
+export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId = null, hot = null, picks = [], angleGuide = null, lockAll = false, css, className, style }: Props) {
   const { w, h } = data.canvas;
   const st: StyleSettings = data.style;
   const G = data.viewScale;
@@ -165,6 +167,16 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const c = mapLocal({ x: extra.cx, y: extra.cy });
       parts.push(<circle key={`xc${s.id}${extra.cx}${extra.cy}`} cx={c.x} cy={c.y} r={extra.r * s.scale * G} fill={fill} {...shapeStroke} />);
     }
+    if (s.defId === 'mech-pulley' && pl.circle) {
+      parts.push(<circle key={`hub${s.id}`} cx={pl.circle.c.x} cy={pl.circle.c.y} r={Math.max(3, pl.circle.r * 0.2)} fill="#000" stroke="none" />);
+    }
+    if (s.defId === 'mech-wedge' && pl.geo.points.length >= 2) {
+      const A = toUnits(s, pl.geo.points[0]), B = toUnits(s, pl.geo.points[1]);
+      const lower = A.y <= B.y ? A : B, upper = A.y <= B.y ? B : A;
+      const C = { x: upper.x, y: lower.y };
+      const Lp = toPx(data, lower), Cp = toPx(data, C);
+      parts.push(<line key={`wbase${s.id}`} x1={Lp.x} y1={Lp.y} x2={Cp.x} y2={Cp.y} {...shapeStroke} />);
+    }
     for (let i = 0; i < (pl.geo.strokes ?? []).length; i++) {
       const sk = pl.geo.strokes![i];
       if(sk.hatch&&s.params.rough===0)continue;
@@ -225,7 +237,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       }
 
       const al = s.angles[i];
-      if (al?.show) {
+      if (al?.show && s.defId !== 'mech-wedge') {
         const bis = norm(add(u1, u2));
         const r = st.arcRadius;
         if (al.arc && !rightMarkVisible) {
@@ -260,6 +272,25 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         const ext = Math.abs(nrm.x) * estW(text, size * 0.9) * 0.5 + Math.abs(nrm.y) * size * 0.45;
         texts.push(<Txt key={`sl${s.id}${i}`} pos={nzS(s, `s${i}`, add(mid, nrm, ext + size/38*14))} text={text} lang={lang} size={size * 0.9} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`s${i}`} />);
       }
+    }
+    if (s.defId === 'mech-wedge' && pl.geo.points.length >= 2 && s.angles[0]?.show) {
+      const A = toUnits(s, pl.geo.points[0]), B = toUnits(s, pl.geo.points[1]);
+      const lower = A.y <= B.y ? A : B, upper = A.y <= B.y ? B : A;
+      const C = { x: upper.x, y: lower.y };
+      const v = toPx(data, lower), slope = toPx(data, upper), base = toPx(data, C);
+      const u1 = norm(sub(base, v)), u2 = norm(sub(slope, v));
+      const al = s.angles[0];
+      const r = st.arcRadius;
+      if (al.arc) {
+        const a = add(v, u1, r), bpt = add(v, u2, r);
+        const cross = u1.x * u2.y - u1.y * u2.x;
+        drawn.push(<path key={`warc${s.id}`} d={`M${a.x} ${a.y} A${r} ${r} 0 0 ${cross > 0 ? 1 : 0} ${bpt.x} ${bpt.y}`} fill="none" stroke="#000" strokeWidth={st.stroke * 0.8} />);
+      }
+      const trueDeg = Math.abs((Math.atan2(upper.y - lower.y, upper.x - lower.x) * 180) / Math.PI);
+      const text = localizeText(al.text.trim() || `${formatNumber(trueDeg)}°`, lang, st);
+      const bis = norm(add(u1, u2));
+      const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
+      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, st.arcRadius + ext + 8))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
     }
   }
 
@@ -439,6 +470,12 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         const p = P(r);
         if (p) hots.push(<circle key={`hp${refKey(r)}`} className="hot hot-pt" cx={p.x} cy={p.y} r={17} data-hot="p" data-ref={JSON.stringify(r)} />);
       }
+      for (const { s } of placedAll) {
+        for (const loc of forceSnapLocals(s)) {
+          const p = toPx(data, toUnits(s, loc));
+          hots.push(<circle key={`hs${s.id}-${loc.x.toFixed(3)}-${loc.y.toFixed(3)}`} className="hot hot-pt hot-snap" cx={p.x} cy={p.y} r={15} data-hot="snap" data-shape={s.id} data-x={loc.x} data-y={loc.y} />);
+        }
+      }
     }
   }
 
@@ -525,6 +562,13 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       {crossMarks}
       {pickMarks}
       {hots}
+      {angleGuide && (
+        <g pointerEvents="none" stroke="#4f6bed" strokeWidth={1.4} fill="none" strokeDasharray="7 6">
+          {angleGuide.rays.map(r => <line key={r.angle} x1={angleGuide.originPx.x} y1={angleGuide.originPx.y} x2={r.tip.x} y2={r.tip.y} strokeOpacity={0.45} />)}
+          <line x1={angleGuide.originPx.x} y1={angleGuide.originPx.y} x2={angleGuide.tipPx.x} y2={angleGuide.tipPx.y} strokeWidth={2} strokeDasharray="5 4" />
+          <circle cx={angleGuide.tipPx.x} cy={angleGuide.tipPx.y} r={5} fill="#4f6bed" stroke="none" />
+        </g>
+      )}
       {overlay}
     </svg>
   );
