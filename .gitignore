@@ -10,3 +10,11 @@ Thumbs.db
 *.log
 .cursor/
 agent-transcripts/
+e2e/
+tests/
+examples/
+public/mechanics-review/
+HANDOVER.md
+/t5.png
+/t6*.png
+/t7*.png
