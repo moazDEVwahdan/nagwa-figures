@@ -41,5 +41,5 @@ export function unitAnchors(s: ShapeInstance): Record<AnchorKey, Vec> {
 }
 
 export function canHaveAnchors(s: ShapeInstance): boolean {
-  return !s.axes && !s.solid;
+  return !s.axes && !s.solid && !s.symbol && !s.clip && !s.caption;
 }

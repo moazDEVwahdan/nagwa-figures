@@ -5,12 +5,13 @@ import { customText, mergeCustom, parseCustomText } from '../core/customShapes';
 import { useCustomEditor, newCustomDraft, draftFromDrawing, editCustomDraft, saveCustomDraft, deleteCustom } from '../core/customWorkspace';
 import { download } from '../core/exportImage';
 import { SceneSvg } from './SceneSvg';
+import { Tooltip } from './Tooltip';
 /** Insertion only. Management belongs exclusively to the dedicated workspace. */
 export function CustomShapePicker(){
   const shapes=useCustomStore(s=>s.shapes),error=useCustomStore(s=>s.error);
-  return <div className="custom-picker"><select aria-label="Add custom shape" value="" disabled={!shapes.length} onChange={e=>{if(e.target.value==='')return;const item=shapes[Number(e.target.value)];if(!item)return;try{useStore.getState().insertScene(item.project.scene);}catch(e){useStore.getState().notify('error',(e as Error).message);}}}>
+  return <div className="custom-picker"><Tooltip tip="Choose a saved figure to add an independent copy."><select aria-label="Add custom shape" value="" disabled={!shapes.length} onChange={e=>{if(e.target.value==='')return;const item=shapes[Number(e.target.value)];if(!item)return;try{useStore.getState().insertScene(item.project.scene);}catch(e){useStore.getState().notify('error',(e as Error).message);}}}>
     <option value="">{shapes.length?'Choose a custom shape…':'No custom shapes saved yet'}</option>{shapes.map((s,i)=><option key={s.name} value={i}>{s.name}</option>)}
-  </select><p className="muted small">Choose to add an independent copy. Create and manage figures using Custom shapes studio above.</p>{error&&<div className="warn" role="alert">{error}</div>}</div>;
+  </select></Tooltip>{error&&<div className="warn" role="alert">{error}</div>}</div>;
 }
 export function CustomEditorBar(){
   const editor=useCustomEditor(),hasShapes=useStore(s=>s.shapes.length>0);

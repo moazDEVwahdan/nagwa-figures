@@ -1,16 +1,32 @@
 import amiri400 from '@fontsource/amiri/files/amiri-arabic-400-normal.woff2?url';
 import stix400 from '@fontsource/stix-two-text/files/stix-two-text-latin-400-normal.woff2?url';
 import stix400i from '@fontsource/stix-two-text/files/stix-two-text-latin-400-italic.woff2?url';
+import katexMain from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Main-Regular.woff2?url';
+import katexMath from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Math-Italic.woff2?url';
+import katexSize1 from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Size1-Regular.woff2?url';
+import katexNaskh from '@nagwa-limited/mathlive/dist/fonts/KaTeX_NotoNaskhArabic-Regular.woff2?url';
+import katexLooped from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Looped-Regular.woff2?url';
+import notoNaskh from '@nagwa-limited/mathlive/dist/fonts/NotoNaskhArabic-Regular.woff2?url';
+import stix2 from '@nagwa-limited/mathlive/dist/fonts/STIX2Text-Regular.woff2?url';
 
 /** Fonts used inside the figures. Everything is bundled: no CDN, no external requests. */
 const FACES = [
   { family: 'FigArabic', url: amiri400, style: 'normal' },
   { family: 'FigSerif', url: stix400, style: 'normal' },
   { family: 'FigSerif', url: stix400i, style: 'italic' },
+  { family: 'KaTeX_Main', url: katexMain, style: 'normal' },
+  { family: 'KaTeX_Math', url: katexMath, style: 'italic' },
+  { family: 'KaTeX_Size1', url: katexSize1, style: 'normal' },
+  { family: 'KaTeX_NotoNaskhArabic', url: katexNaskh, style: 'normal' },
+  { family: 'KaTeX_Looped', url: katexLooped, style: 'normal' },
+  { family: 'NotoNaskhArabic', url: notoNaskh, style: 'normal' },
+  { family: 'STIX2Text', url: stix2, style: 'normal' },
 ];
 
 export const FONT_AR = "'FigArabic','FigSerif',serif";
 export const FONT_EN = "'FigSerif',serif";
+export const FONT_ALEF = 'KaTeX_Main';
+export const ALEF_GLYPH = 'ا';
 
 export function appFontCss(): string {
   return FACES.map(

@@ -15,7 +15,8 @@ export type ShapeKind =
   | 'axes'
   | 'symbol'
   | 'mechanics'
-  | 'clip';
+  | 'clip'
+  | 'caption';
 export type DrawingKit = 'geometry' | 'mechanics' | 'free';
 
 /** Particle/block sitting on a support: scale/size keep this contact while the body grows into free space. */
@@ -74,6 +75,12 @@ export interface UploadedClip {
   variants: Partial<Record<Lang, ClipRaster>>;
 }
 
+/** Free bilingual note on the drawing. Write each language by hand. Math uses QMS backticks: `x^2`. */
+export interface FigureCaption {
+  ar: string;
+  en: string;
+}
+
 export interface ShapeInstance {
   id: string;
   defId: string; // key in SHAPE_DEFS
@@ -81,6 +88,7 @@ export interface ShapeInstance {
   axes?: AxesSettings;
   symbol?: UploadedSymbol;
   clip?: UploadedClip;
+  caption?: FigureCaption;
   /** Per-shape mechanics ink multiplier. Defaults to 1. */
   mechanicsStroke?: number;
   params: Record<string, number>;
@@ -113,6 +121,11 @@ export interface ShapeInstance {
   /** When true this shape's labels (and the constructions attached to it) cannot be dragged. */
   locked: boolean;
   sit?: SitContact;
+  /** Local vertices of a free-drawn line or polygon (y up, centred). */
+  path?: Vec[];
+  pathClosed?: boolean;
+  pathCurved?: boolean;
+  pathDashed?: boolean;
 }
 
 /** A reference to a point: shape vertex, circle centre, or a construction point. */
@@ -164,10 +177,12 @@ export interface ConLine {
   a: Ref;
   b: Ref;
   dashed: boolean;
-  /** Optional circular arc joining a→b. Missing means a straight segment. */
-  curve?: 'arc';
+  /** Optional circular arc joining a→b, or a smooth polyline through `via`. Missing means a straight segment. */
+  curve?: 'arc' | 'spline';
   arcFraction?: 0.25 | 0.5 | 0.75;
   arcSide?: 1 | -1;
+  /** Intermediate vertices of a free polyline (between `a` and `b`). */
+  via?: Ref[];
   /** Arrow position(s) on this line. */
   arrow?: 'none' | 'start' | 'end' | 'both' | 'middle';
   /** Line width relative to the global stroke. */

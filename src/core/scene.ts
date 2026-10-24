@@ -1,7 +1,8 @@
 import { axesBounds, defaultAxes } from './axes';
+import { captionSize } from './figureLatex';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
-import type { CanvasSize, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
+import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
 
 export const DEFAULT_STYLE: StyleSettings = {
   stroke: 2.6,
@@ -13,7 +14,7 @@ export const DEFAULT_STYLE: StyleSettings = {
   dAsHamza: false,
   italicLetters: true,
   arabicTatweel: false,
-  alefForm: 'hamza',
+  alefForm: 'loop',
 };
 
 export const DEFAULT_CANVAS: CanvasSize = { w: 900, h: 1200 }; // 3:4
@@ -40,6 +41,14 @@ export function geometryOf(s: ShapeInstance): Geometry {
   if(s.clip){
     const raster=s.clip.variants.en??s.clip.variants.ar;
     return stampBox(raster?raster.height/raster.width:1);
+  }
+  if(s.caption){
+    const box=captionSize(s.caption.ar,s.caption.en,1);
+    const k=1.05,w=Math.max(box.w*k,1.2),h=Math.max(box.h*k,0.7);
+    return {points:[{x:-w/2,y:-h/2},{x:w/2,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}]};
+  }
+  if (s.path && s.path.length >= 2) {
+    return { points: s.path, open: !s.pathClosed };
   }
   return DEF_BY_ID[s.defId].build(s.params, s.solid ? solidSettings(s.solid) : undefined);
 }
@@ -90,6 +99,87 @@ export function newSymbolShape(symbol: UploadedSymbol): ShapeInstance {
   };
 }
 
+export function newFreePathShape(worldPts: Vec[], o: { closed?: boolean; curved?: boolean; dashed?: boolean } = {}): ShapeInstance {
+  if (worldPts.length < 2) throw new Error('Click at least two points, then finish.');
+  let pts = worldPts.map((p) => ({ x: p.x, y: p.y }));
+  let closed = !!o.closed;
+  const join = Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y);
+  if (!closed && pts.length >= 3 && join < 0.4) {
+    pts = pts.slice(0, -1);
+    closed = true;
+  }
+  closed = closed && pts.length >= 3;
+  const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const cy = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  const path = pts.map((p) => ({ x: p.x - cx, y: p.y - cy }));
+  const n = path.length;
+  const shape = newShape('free-poly');
+  return {
+    ...shape,
+    params: { n },
+    path,
+    pathClosed: closed,
+    pathCurved: !!o.curved,
+    pathDashed: !!o.dashed,
+    offset: { x: cx, y: cy },
+    names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
+    sides: Array.from({ length: closed ? n : n - 1 }, () => ({ text: '', unit: true })),
+    angles: Array.from({ length: n }, () => ({ show: false, text: '', arc: true })),
+    showVertexLabels: n > 2,
+    showRightMarks: closed,
+  };
+}
+
+export function resampleFreePath(path: Vec[], n: number, closed: boolean): Vec[] {
+  const N = Math.max(2, Math.min(20, Math.round(n)));
+  if (closed && N >= 3) {
+    const R = path.reduce((s, p) => s + Math.hypot(p.x, p.y), 0) / path.length || 1;
+    const start = Math.atan2(path[0]?.y ?? -1, path[0]?.x ?? 0);
+    return Array.from({ length: N }, (_, i) => ({
+      x: R * Math.cos(start + (2 * Math.PI * i) / N),
+      y: R * Math.sin(start + (2 * Math.PI * i) / N),
+    }));
+  }
+  if (path.length < 2 || N === path.length) return path.map((p) => ({ ...p }));
+  const seg: number[] = [];
+  let total = 0;
+  for (let i = 1; i < path.length; i++) {
+    const d = Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+    seg.push(d);
+    total += d;
+  }
+  if (total < 1e-9) return Array.from({ length: N }, () => ({ ...path[0] }));
+  const out = [path[0]];
+  for (let k = 1; k < N - 1; k++) {
+    let t = (total * k) / (N - 1);
+    for (let i = 1; i < path.length; i++) {
+      const len = seg[i - 1];
+      if (t <= len || i === path.length - 1) {
+        const u = len < 1e-12 ? 0 : t / len;
+        out.push({ x: path[i - 1].x + (path[i].x - path[i - 1].x) * u, y: path[i - 1].y + (path[i].y - path[i - 1].y) * u });
+        break;
+      }
+      t -= len;
+    }
+  }
+  out.push(path[path.length - 1]);
+  return out;
+}
+
+export function newCaptionShape(caption: FigureCaption): ShapeInstance {
+  return {
+    ...newShape('figure-text'),
+    caption: { ar: caption.ar.slice(0, 4000), en: caption.en.slice(0, 4000) },
+    names: [],
+    sides: [],
+    angles: [],
+    showVertexLabels: false,
+    showVertexDots: false,
+    showRightMarks: false,
+    center: { show: false, name: 'O' },
+  };
+}
+
 export function newClipShape(clip: UploadedClip): ShapeInstance {
   return {
     ...newShape('uploaded-clip'),
@@ -106,7 +196,8 @@ export function newClipShape(clip: UploadedClip): ShapeInstance {
 
 /** Keep per-vertex arrays in sync when the vertex count changes (regular n-gon). */
 export function syncArrays(s: ShapeInstance): ShapeInstance {
-  if(s.axes||s.symbol||s.clip)return s;
+  if(s.axes||s.symbol||s.clip||s.caption)return s;
+  if (s.path && s.params.n !== s.path.length) s = { ...s, params: { ...s.params, n: s.path.length } };
   const geo = geometryOf(s);
   const n = geo.points.length;
   const edges = geo.solid?.edges.length ?? (geo.open ? Math.max(0, n - 1) : n);

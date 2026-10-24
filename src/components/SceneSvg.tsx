@@ -5,6 +5,8 @@ import type React from 'react';
 import type { CSSProperties } from 'react';
 import { placeLabel, type Obstacles, type Box } from '../core/labelPlacement';
 import { Txt } from './FigureText';
+import { CaptionInk } from './CaptionSvg';
+import { layoutCaption } from '../core/figureLatex';
 import { AxesSvg } from './AxesSvg';
 import type { AxesTool } from '../core/types';
 import { SolidSvg } from './SolidSvg';
@@ -68,7 +70,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   /* ---- obstacles for label placement ---- */
   const obs: Obstacles = { segs: [], circles: [] };
   for (const { s, pl } of placedAll) {
-    if(s.axes||s.symbol) continue;
+    if(s.axes||s.symbol||s.clip||s.caption) continue;
     if (pl.geo.solid) {
       const solid = pl.geo.solid;
       const map = (v: Vec) => toPx(data, toUnits(s, v));
@@ -95,7 +97,23 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const conLines = data.lines
     .map((l) => ({ l, a: P(l.a), b: P(l.b) }))
     .filter((x): x is { l: typeof x.l; a: Vec; b: Vec } => !!x.a && !!x.b);
-  for (const c of conLines) obs.segs.push([c.a, c.b]);
+  const splinePts = (l: (typeof conLines)[number]['l'], a: Vec, b: Vec) => [a, ...(l.via ?? []).map(P).filter((p): p is Vec => !!p), b];
+  const catmull = (pts: Vec[]) => {
+    if (pts.length < 2) return '';
+    if (pts.length === 2) return `M${pts[0].x} ${pts[0].y} L${pts[1].x} ${pts[1].y}`;
+    let d = `M${pts[0].x} ${pts[0].y}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] ?? pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] ?? p2;
+      d += ` C${p1.x + (p2.x - p0.x) / 6} ${p1.y + (p2.y - p0.y) / 6} ${p2.x - (p3.x - p1.x) / 6} ${p2.y - (p3.y - p1.y) / 6} ${p2.x} ${p2.y}`;
+    }
+    return d;
+  };
+  for (const c of conLines) {
+    if (c.l.curve === 'spline') {
+      const pts = splinePts(c.l, c.a, c.b);
+      for (let i = 1; i < pts.length; i++) obs.segs.push([pts[i - 1], pts[i]]);
+    } else obs.segs.push([c.a, c.b]);
+  }
 
   const taken: Box[] = [];
   /** place a label and remember its box so later labels keep clear of it */
@@ -156,6 +174,21 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       </g>);
       continue;
     }
+    if(s.caption){
+      const text=s.caption[lang];
+      const laid=layoutCaption(text||' ',lang,1);
+      const xs=pl.geo.points.map(p=>p.x),ys=pl.geo.points.map(p=>p.y);
+      const localW=Math.max(...xs)-Math.min(...xs),localH=Math.max(...ys)-Math.min(...ys);
+      const boxW=Math.max(localW*s.scale*G,1),boxH=Math.max(localH*s.scale*G,1);
+      const k=Math.min(boxW/Math.max(laid.w,0.01),boxH/Math.max(laid.h,0.01));
+      const sx=k*(s.flipX?-1:1),sy=k*(s.flipY?-1:1);
+      const transform=`translate(${pl.center.x} ${pl.center.y}) rotate(${-s.rotation}) scale(${sx} ${sy}) translate(${-laid.w/2} ${-laid.h/2})`;
+      bodies.push(<g key={`b${s.id}`} data-caption={s.id} transform={transform}>
+        {text.trim()?<CaptionInk text={text} lang={lang} size={1}/>:null}
+        {interactive&&<rect x={0} y={0} width={laid.w} height={laid.h} fill="transparent" data-shape-id={s.id} style={{cursor:'move'}} pointerEvents="all"/>}
+      </g>);
+      continue;
+    }
     if (pl.geo.solid) {
       bodies.push(<SolidSvg key={`b${s.id}`} data={data} shape={s} geometry={pl.geo.solid} pts={pl.pts} lang={lang} interactive={interactive} locked={lk} place={place} />);
       continue;
@@ -198,8 +231,11 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     const pts = pl.pts;
     const n = pts.length;
     const closedPoly = n >= 3 && !pl.geo.open;
-    if (closedPoly) parts.push(<polygon key={`pg${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={fill} {...shapeStroke} />);
-    else if (n >= 2 && !(pl.geo.strokes ?? []).length) parts.push(<polyline key={`pl${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" {...shapeStroke} />);
+    const pathDash = s.pathDashed ? `${st.stroke * 4} ${st.stroke * 3}` : undefined;
+    if (s.pathCurved && n >= 2) {
+      parts.push(<path key={`pg${s.id}`} d={catmull(pts) + (closedPoly ? 'Z' : '')} fill={closedPoly ? fill : 'none'} {...shapeStroke} strokeDasharray={pathDash} strokeLinejoin="round" />);
+    } else if (closedPoly) parts.push(<polygon key={`pg${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={fill} {...shapeStroke} strokeDasharray={pathDash} />);
+    else if (n >= 2 && !(pl.geo.strokes ?? []).length) parts.push(<polyline key={`pl${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" {...shapeStroke} strokeDasharray={pathDash} />);
     const box = boundsPx(pl);
     if (interactive) parts.push(<rect key={`hit${s.id}`} x={box.x} y={box.y} width={Math.max(box.w, 8)} height={Math.max(box.h, 8)} fill="transparent" data-shape-id={s.id} style={{ cursor: 'move' }} pointerEvents="all" />);
     bodies.push(<g key={`b${s.id}`}>{parts}</g>);
@@ -307,6 +343,8 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const theta=(l.arcFraction??.25)*Math.PI*2,chord=Math.hypot(b.x-a.x,b.y-a.y);
       const radius=chord/(2*Math.sin(Math.min(theta,Math.PI*2-theta)/2)||1);
       drawn.push(<path key={`cl${l.id}`} d={`M${a.x} ${a.y} A${radius} ${radius} 0 ${theta>Math.PI?1:0} ${(l.arcSide??1)>0?0:1} ${b.x} ${b.y}`} fill="none" {...lineStroke} strokeDasharray={dash}/>);
+    }else if(l.curve==='spline'){
+      drawn.push(<path key={`cl${l.id}`} d={catmull(splinePts(l,a,b))} fill="none" {...lineStroke} strokeDasharray={dash} strokeLinejoin="round"/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
     const m=st.markSize*(l.weight??1);
     const arrow=(tip:Vec,dir:Vec,key:string)=>{
@@ -514,15 +552,27 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   /* ---- what has been picked so far ---- */
   const pickMarks: React.JSX.Element[] = [];
   if (interactive) {
+    const pickPts = picks.map((t) => {
+      const u = t.kind === 'point' ? P(t.ref) : t.kind === 'world' ? toPx(data, { x: t.x, y: t.y }) : t.kind === 'free' ? (() => {
+        const sh = data.shapes.find((s) => s.id === t.shape);
+        return sh ? toPx(data, toUnits(sh, { x: t.x, y: t.y })) : null;
+      })() : t.kind === 'line' ? (() => {
+        const a = P(t.a), b = P(t.b);
+        return a && b ? { x: a.x + (b.x - a.x) * t.k, y: a.y + (b.y - a.y) * t.k } : null;
+      })() : null;
+      return u;
+    });
+    pickPts.forEach((p, i) => {
+      if (!p) return;
+      pickMarks.push(<circle key={`pk${i}`} cx={p.x} cy={p.y} r={6} fill="#4f6bed" stroke="none" pointerEvents="none" />);
+      const q = pickPts[i - 1];
+      if (q) pickMarks.push(<line key={`pks${i}`} x1={q.x} y1={q.y} x2={p.x} y2={p.y} stroke="#4f6bed" strokeWidth={st.stroke} pointerEvents="none" />);
+    });
     picks.forEach((t, i) => {
-      if (t.kind === 'point') {
-        const p = P(t.ref);
-        if (p) pickMarks.push(<circle key={`pk${i}`} cx={p.x} cy={p.y} r={12} fill="none" stroke="#4f6bed" strokeWidth={3} pointerEvents="none" />);
-      } else if (t.kind === 'line') {
-        const a = P(t.a);
-        const b = P(t.b);
-        if (a && b) pickMarks.push(<line key={`pk${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4f6bed" strokeWidth={st.stroke + 4} strokeOpacity={0.35} pointerEvents="none" />);
-      }
+      if (t.kind !== 'line') return;
+      const a = P(t.a);
+      const b = P(t.b);
+      if (a && b) pickMarks.push(<line key={`pkl${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4f6bed" strokeWidth={st.stroke + 4} strokeOpacity={0.35} pointerEvents="none" />);
     });
   }
 

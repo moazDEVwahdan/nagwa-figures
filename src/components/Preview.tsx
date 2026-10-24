@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { cardinalGuide, extraGuideAngles, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
 import { fromUnits, toUnits, placeShape } from '../core/scene';
 import { useStore } from '../core/store';
-import { GLOBAL_TOOLS, TOOL_BY_ID, type Target } from '../core/tools';
+import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
 import { buildWorld, fromPx, toPx } from '../core/world';
 import { SceneSvg } from './SceneSvg';
@@ -136,11 +136,12 @@ export function Preview({ lang }: { lang: Lang }) {
       const ang = supplied!==null?Number(supplied):(Math.atan2(-(p.y - c.y), p.x - c.x) * 180) / Math.PI - s.rotation;
       return { kind: 'circle', shape: s.id, angle: ang };
     }
+    const u = fromPx(data, p);
+    if (st.tool && SHAPE_LINE_TOOLS.includes(st.tool)) return { kind: 'world', x: u.x, y: u.y };
     // free click: attach to the selected shape (or the first one)
     const hitShape=(e.target as Element).closest('[data-shape-id]')?.getAttribute('data-shape-id');
     const s = st.shapes.find((x) => x.id === hitShape) ?? st.shapes.find((x) => x.id === st.selectedId) ?? st.shapes[0];
     if (!s || s.axes) {
-      const u = fromPx(data, p);
       return { kind: 'world', x: u.x, y: u.y };
     }
     const l = fromUnits(s, fromPx(data, p));
@@ -229,13 +230,20 @@ export function Preview({ lang }: { lang: Lang }) {
     const st = useStore.getState();
     const p = hover.current;
     const snapTools = !!st.tool && GLOBAL_TOOLS.includes(st.tool);
-    if (!p || !snapTools || st.picks.length !== 1) { setGuide(null); return; }
+    if (!p || !st.tool || !st.picks.length) { setGuide(null); return; }
     const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
-    const origin = targetScenePos(data, st.picks[0]);
+    const last = st.picks[st.picks.length - 1];
+    const origin = targetScenePos(data, last);
     if (!origin) { setGuide(null); return; }
-    if (!shift) { setGuide(null); return; }
-    const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, st.picks[0]));
-    setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays });
+    const originPx = toPx(data, origin);
+    if (shift && snapTools) {
+      const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, last));
+      setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays });
+      return;
+    }
+    const open = !!TOOL_BY_ID[st.tool]?.openEnded || st.picks.length === 1;
+    if (!open) { setGuide(null); return; }
+    setGuide({ originPx, tipPx: p, rays: [] });
   }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Shift') refreshGuide(e.type === 'keydown'); };
@@ -310,7 +318,7 @@ export function Preview({ lang }: { lang: Lang }) {
   };
 
   const data: SceneData = { canvas, shapes, points, lines, marks, style, viewScale };
-  const step = tool ? TOOL_BY_ID[tool].steps[picks.length] : null;
+  const step = tool ? TOOL_BY_ID[tool].steps[Math.min(picks.length, TOOL_BY_ID[tool].steps.length - 1)] : null;
   const title = lang === 'ar' ? 'Arabic · عربي' : 'English';
 
   return (

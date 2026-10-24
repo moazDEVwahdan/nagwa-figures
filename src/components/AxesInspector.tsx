@@ -5,6 +5,7 @@ import { AXIS_KEYS, AXIS_RAYS, PRESETS_2D, PRESETS_3D, axisNumberSize, axisTick,
 import { addAxisItem, editAxisPoint, parseAxisNumber, patchAxes, removeAxisPoint, startAxisTool } from '../core/axisActions';
 import { useStore } from '../core/store';
 import type { AxisCoord, AxisKey, AxisPoint, AxesSettings, AxesTool, ShapeInstance } from '../core/types';
+import { Tooltip } from './Tooltip';
 
 export function AxesInspector({s}:{s:ShapeInstance}){
   const a=s.axes!,keys=AXIS_KEYS.slice(0,a.dimension);
@@ -28,18 +29,21 @@ export function AxesInspector({s}:{s:ShapeInstance}){
     <div className="group-title">Grid &amp; numbering</div>
     {a.dimension===2&&<label className="check"><input type="checkbox" checked={a.grid} onChange={e=>patch({grid:e.target.checked})} />Square grid</label>}
     <label className="check"><input type="checkbox" checked={a.numbers} onChange={e=>patch({numbers:e.target.checked})} />Numbered axes</label>
-    <label className="check"><input type="checkbox" checked={a.minusRight!==false} onChange={e=>patch({minusRight:e.target.checked})} />Arabic: put the minus sign after the number (٥−)</label>
-    <label className="check"><input type="checkbox" checked={a.showZero??a.numbers} onChange={e=>patch({showZero:e.target.checked})} />Show origin zero</label><div className="muted small">Unlock labels to drag the zero in either image.</div>
-    <div className="fields"><label className="field"><span>Spacing</span><input aria-label="Tick spacing" value={spacing} onChange={e=>setSpacing(e.target.value)} /></label><label className="field"><span>Steps</span><input aria-label="Tick steps" value={steps} onChange={e=>setSteps(e.target.value)} /></label></div>
-    <div className="muted small">Spacing is the gap between tick marks. Steps is the number written on each tick (first after 0, then 2×, 3×, …). The square grid follows the ticks. Apply to one axis or all of them.</div>
+    <Tooltip tip="Unlock labels to drag the zero in either image.">
+      <label className="check"><input type="checkbox" checked={a.showZero??a.numbers} onChange={e=>patch({showZero:e.target.checked})} />Show origin zero</label>
+    </Tooltip>
+    <Tooltip tip="Spacing is the gap between tick marks. Steps is the number written on each tick (first after 0, then 2×, 3×, …). The square grid follows the ticks. Apply to one axis or all of them.">
+      <div className="fields"><label className="field"><span>Spacing</span><input aria-label="Tick spacing" value={spacing} onChange={e=>setSpacing(e.target.value)} /></label><label className="field"><span>Steps</span><input aria-label="Tick steps" value={steps} onChange={e=>setSteps(e.target.value)} /></label></div>
+    </Tooltip>
     <div className="chips" role="group" aria-label="Apply ticks to">{(['all',...keys] as const).map(k=>{const on=applyTo===k;return <button key={k} type="button" className={`chip sm ${on?'on':''}`} aria-pressed={on} onClick={()=>setApplyTo(k)}>{k==='all'?'All axes':k.toUpperCase()}</button>;})}</div>
     <label className="slider"><span>Axis number size <b>{nSize}%</b></span><input aria-label="Axis number size" type="range" min="40" max="220" step="5" value={nSize} onChange={e=>setNSize(e.target.value)} /></label>
     <button className="btn ghost wide" onClick={()=>run(()=>{const sp=parseAxisNumber(spacing,'Spacing'),st=parseAxisNumber(steps,'Steps');const targets=applyTo==='all'?keys:[applyTo];const axisTicks={...a.axisTicks};for(const k of targets)axisTicks[k]={spacing:sp,steps:st};patchAxes(s.id,{axisTicks,step:axisTick({...a,axisTicks},'x').spacing,numberSize:parseAxisNumber(nSize,'Axis number size')/100});})}>Apply numbering</button>
     <div className="group-title">Hide numbers on</div>
     <div className="chips">{AXIS_RAYS.filter(r=>a.dimension===3||r.startsWith('x')||r.startsWith('y')).map(r=>{const on=a.hideRays?.includes(r);return <button key={r} className={`chip sm ${on?'on':''}`} aria-pressed={!!on} onClick={()=>patch({hideRays:on?(a.hideRays??[]).filter(x=>x!==r):[...a.hideRays??[],r]})}>{r.toUpperCase()}</button>;})}</div>
-    <label className="field"><span>Tick labels as</span><input aria-label="Tick unit" placeholder="pi, \pi or \theta" value={unit} onChange={e=>setUnit(e.target.value)} onBlur={commitUnit} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}} /></label>
+    <Tooltip tip="Empty keeps 1, 2, 3. pi or \pi draws π, 2π, 3π on the axes you select (Arabic reads 2π right-to-left). Other LaTeX names, such as \theta, are drawn as their symbol. 2D functions use those tick values (sin peaks at ½π when π is on X and a tick is labelled 0.5).">
+      <label className="field"><span>Tick labels as</span><input aria-label="Tick unit" placeholder="pi, \pi or \theta" value={unit} onChange={e=>setUnit(e.target.value)} onBlur={commitUnit} onKeyDown={e=>{if(e.key==='Enter')(e.target as HTMLInputElement).blur();}} /></label>
+    </Tooltip>
     <div className="chips" role="group" aria-label="Tick unit axis">{keys.map(k=>{const selected=a.tickUnitOn===undefined||a.tickUnitOn.includes(k);return <button key={k} type="button" className={`chip sm ${selected?'on':''}`} aria-pressed={selected} onClick={()=>{const cur=a.tickUnitOn??[...keys];const next=cur.includes(k)?cur.filter(x=>x!==k):[...cur,k];patch({tickUnitOn:keys.filter(x=>next.includes(x))});}}>{k.toUpperCase()}</button>;})}</div>
-    <div className="muted small">Empty keeps 1, 2, 3. pi or \pi draws π, 2π, 3π on the axes you select. Other LaTeX names, such as \theta, are drawn as their symbol. 2D functions use those tick values (sin peaks at ½π when π is on X and a tick is labelled 0.5).</div>
     <div className="group-title">Labels &amp; layout</div><label className="check"><input type="checkbox" checked={s.locked} onChange={()=>useStore.getState().toggleShapeLock(s.id)} />Lock this axes system's labels</label><div className="split2"><button className="btn ghost" onClick={()=>useStore.getState().resetLabels(s.id)}>Reset labels</button><button className="btn ghost" onClick={()=>useStore.getState().patchShape(s.id,{offset:{x:0,y:0}},{fit:true})}>Re-centre axes</button></div>
     <div className="fields"><label className="field"><span>Rotation</span><input type="number" value={s.rotation} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))useStore.getState().patchShape(s.id,{rotation:n},{fit:true});}} /></label><label className="field"><span>Scale %</span><input type="number" min="10" max="1000000000" value={Math.round(s.scale*100)} onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n)&&n>=10&&n<=1e9)useStore.getState().patchShape(s.id,{scale:n/100});}} /></label></div>
   </div>;
@@ -58,8 +62,9 @@ export function AxesConstructions({s}:{s:ShapeInstance}){
   const tool=(k:AxesTool['kind'])=>run(()=>{const v=a.dimension===3?parseAxisNumber(level,'Placement level'):0;const fixed=AXIS_KEYS.find(q=>!plane.includes(q))!;if(a.dimension===3&&(v<s.params[fixed+'Min']||v>s.params[fixed+'Max']))throw new Error('Placement level is outside its axis range.');startAxisTool(s.id,k,{plane,level:v,showCoordinates:coords,coordinatePosition:position});});
   return <div className="axes-constructions">
     {error&&<div className="warn" role="alert">{error}</div>}
-    <div className="group-title">Add on the image</div>
-    <div className="muted small">{a.dimension===2?(a.grid?'Clicks snap to grid coordinates.':'Click anywhere inside the coordinate range.'):'Choose a placement plane and fix its third coordinate. Clicking an existing point uses its exact 3D coordinates.'}</div>
+    <Tooltip tip={a.dimension===2?(a.grid?'Clicks snap to grid coordinates.':'Click anywhere inside the coordinate range.'):'Choose a placement plane and fix its third coordinate. Clicking an existing point uses its exact 3D coordinates.'}>
+      <div className="group-title">Add on the image</div>
+    </Tooltip>
     {a.dimension===3&&<div className="fields"><label className="field"><span>Placement plane</span><select value={plane} onChange={e=>setPlane(e.target.value as AxesTool['plane'])}>{['xy','xz','yz'].map(p=><option value={p} key={p}>{p.toUpperCase()}</option>)}</select></label><label className="field"><span>{AXIS_KEYS.find(k=>!plane.includes(k))!.toUpperCase()} fixed at</span><input aria-label="Placement level" value={level} onChange={e=>setLevel(e.target.value)} /></label></div>}
     <label className="check"><input type="checkbox" checked={coords} onChange={e=>setCoords(e.target.checked)} />Show new point coordinates</label><label className="field"><span>Coordinate label position</span><select value={position} onChange={e=>setPosition(e.target.value as 'beside'|'below')}><option value="beside">Beside point</option><option value="below">Below point</option></select></label>
     <div className="split2">{(['point','line','vector'] as AxesTool['kind'][]).map(k=><button key={k} className="btn ghost" onClick={()=>tool(k)}>Pick {k}</button>)}</div>
@@ -71,9 +76,10 @@ export function AxesConstructions({s}:{s:ShapeInstance}){
     <button className="btn primary wide" onClick={()=>run(()=>{const values=rows.slice(0,count).map((r,i)=>({x:parseAxisNumber(r[0],`P${i+1} X`),y:parseAxisNumber(r[1],`P${i+1} Y`),z:a.dimension===3?parseAxisNumber(r[2],`P${i+1} Z`):0}));addAxisItem(s.id,kind,values,{name,showCoordinates:coords,coordinatePosition:position,dashed});useStore.setState({axesTool:null});})}>Add {kind} by coordinates</button>
     <EquationEditor s={s} />
     {a.dimension===2&&<FunctionEditor s={s} />}
-    <div className="group-title">Points <small>{a.points.length}</small></div>
+    <Tooltip tip="Deleting a point also removes attached lines, vectors and planes. Undo restores them.">
+      <div className="group-title">Points <small>{a.points.length}</small></div>
+    </Tooltip>
     {a.points.map(p=><div key={p.id} className="axis-item"><div className="con-row"><button className="mini" onClick={()=>setEditing(editing===p.id?null:p.id)}>{p.name} ({keys.map(k=>Number(p.at[k].toFixed(3))).join(', ')})</button><button className="icon-btn danger" aria-label={`Delete axes point ${p.name}`} onClick={()=>run(()=>removeAxisPoint(s.id,p.id))}>✕</button></div>{editing===p.id&&<AxisPointEditor key={p.id} p={p} dimension={a.dimension} onSave={v=>run(()=>editAxisPoint(s,p.id,v))} />}</div>)}
-    {a.points.length>0&&<div className="muted small">Deleting a point also removes attached lines, vectors and planes. Undo restores them.</div>}
     {a.lines.length>0&&<><div className="group-title">Lines &amp; vectors</div>{a.lines.map(l=><div key={l.id} className="con-row"><span>{l.kind} {a.points.find(p=>p.id===l.a)?.name}{l.kind==='vector'?' → ':' — '}{a.points.find(p=>p.id===l.b)?.name}</span><label className="check tiny"><input type="checkbox" checked={l.dashed} onChange={e=>patch({lines:a.lines.map(q=>q.id===l.id?{...q,dashed:e.target.checked}:q)})} />dash</label><button className="icon-btn danger" aria-label="Delete axes line" onClick={()=>patch({lines:a.lines.filter(q=>q.id!==l.id)})}>✕</button></div>)}</>}
     {a.planes.length>0&&<><div className="group-title">Planes</div>{a.planes.map(p=><div key={p.id} className="con-row"><span>{p.points.map(id=>a.points.find(q=>q.id===id)?.name).join(' · ')}</span><button className="icon-btn danger" aria-label="Delete axes plane" onClick={()=>patch({planes:a.planes.filter(q=>q.id!==p.id)})}>✕</button></div>)}</>}
   </div>;

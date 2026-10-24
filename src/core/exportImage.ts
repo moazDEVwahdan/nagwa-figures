@@ -3,9 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
 import { SceneSvg } from '../components/SceneSvg';
 import { embeddedFontCss } from './fonts';
+import { bakeCaptionMath } from './mathliveHost';
 import type { Lang, SceneData } from './types';
 
 export async function buildSvg(data: SceneData, lang: Lang): Promise<string> {
+  await Promise.all(data.shapes.filter((s) => s.caption).map((s) => bakeCaptionMath(s.caption![lang], lang)));
   const css = await embeddedFontCss();
   const markup = renderToStaticMarkup(createElement(SceneSvg, { data, lang, css }));
   return `<?xml version="1.0" encoding="UTF-8"?>\n${markup}`;

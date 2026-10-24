@@ -39,7 +39,7 @@ export interface Geometry {
 export interface ShapeDef {
   id: string;
   kind: ShapeKind;
-  group: 'Triangles' | 'Quadrilaterals' | 'Polygons & circle' | '3D solids' | 'Axes' | 'Symbols' | 'Mechanics' | 'Picture stamps';
+  group: 'Triangles' | 'Quadrilaterals' | 'Polygons & circle' | '3D solids' | 'Axes' | 'Symbols' | 'Mechanics' | 'Picture stamps' | 'Texts';
   hidden?: boolean;
   label: string;
   tip: string;
@@ -324,6 +324,37 @@ SHAPE_DEFS.push(
     tip: 'A PNG with the white background removed.',
     params: [],
     build: () => ({ points: [{ x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }] }),
+  },
+  {
+    id: 'free-poly',
+    kind: 'polygon',
+    group: 'Polygons & circle',
+    hidden: true,
+    label: 'Free line',
+    tip: 'A free-drawn polyline or polygon. Scale, rotate and edit its vertices from the right panel.',
+    params: [{ key: 'n', label: 'Vertices', def: 3, min: 2, max: 20, step: 1 }],
+    build: ({ n }) => {
+      const N = Math.max(2, Math.min(20, Math.round(n)));
+      const R = 2;
+      const start = -Math.PI / 2;
+      return {
+        points: Array.from({ length: N }, (_, i) => ({
+          x: R * Math.cos(start + (2 * Math.PI * i) / N),
+          y: R * Math.sin(start + (2 * Math.PI * i) / N),
+        })),
+        open: N < 3,
+      };
+    },
+  },
+  {
+    id: 'figure-text',
+    kind: 'caption',
+    group: 'Texts',
+    hidden: true,
+    label: 'Text',
+    tip: 'Free bilingual text. Arabic and English are written separately. Wrap math in backticks like `\\\\frac{\\\\text{Area}}{5}`.',
+    params: [],
+    build: () => ({ points: [{ x: -2, y: -1 }, { x: 2, y: -1 }, { x: 2, y: 1 }, { x: -2, y: 1 }] }),
   },
 );
 

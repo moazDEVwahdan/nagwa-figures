@@ -59,7 +59,18 @@ export function parseProjectText(text: string): ProjectDocument {
       const required=clip?.language==='both'?['ar','en']:[clip?.language];
       if(!clip||typeof clip.libraryId!=='string'||!clip.libraryId||typeof clip.name!=='string'||!clip.name||!['ar','en','both'].includes(clip.language)||!finite(clip.threshold)||clip.threshold<0||clip.threshold>255||!clip.variants||!required.every((lang:string)=>validRaster(clip.variants[lang]))||Object.entries(clip.variants).some(([lang,v])=>!['ar','en'].includes(lang)||!validRaster(v)))fail();
     } else if(s.clip!==undefined)fail();
+    if(def?.kind==='caption'){
+      const c=s.caption;
+      if(!c||typeof c.ar!=='string'||typeof c.en!=='string'||c.ar.length>4000||c.en.length>4000)fail();
+    } else if(s.caption!==undefined)fail();
     if (s.sit !== undefined && (!vec(s.sit.at) || !vec(s.sit.along))) fail();
+    if (s.path !== undefined) {
+      if (!Array.isArray(s.path) || s.path.length < 2 || s.path.length > 20 || !s.path.every(vec)) fail();
+      if (s.pathClosed !== undefined && typeof s.pathClosed !== 'boolean') fail();
+      if (s.pathCurved !== undefined && typeof s.pathCurved !== 'boolean') fail();
+      if (s.pathDashed !== undefined && typeof s.pathDashed !== 'boolean') fail();
+    } else if (s.pathClosed !== undefined || s.pathCurved !== undefined || s.pathDashed !== undefined) fail();
+    if (def?.id === 'free-poly' && (!s.path || s.path.length < 2)) fail();
     if (def?.kind === 'solid') {
       const solid = s.solid;
       if (!solid || !['cabinet', 'orthographic'].includes(solid.projection) || !finite(solid.angle) || solid.angle < 5 || solid.angle > 80 || !finite(solid.depth) || solid.depth < 0.1 || solid.depth > 1 || !finite(solid.yaw) || Math.abs(solid.yaw) > 360) fail();
@@ -84,8 +95,9 @@ export function parseProjectText(text: string): ProjectDocument {
   }
   for (const l of d.lines) {
     if (!ref(l.a) || !ref(l.b) || typeof l.dashed !== 'boolean' || !l.label || typeof l.label.text !== 'string' || typeof l.label.unit !== 'boolean' || !nudges(l.nudgeByLang) || (l.nudge !== undefined && !vec(l.nudge))) fail();
-    if(l.curve!==undefined&&l.curve!=='arc')fail();
+    if(l.curve!==undefined&&l.curve!=='arc'&&l.curve!=='spline')fail();
     if(l.curve==='arc'&&(![.25,.5,.75].includes(l.arcFraction)||![1,-1].includes(l.arcSide)))fail();
+    if(l.via!==undefined&&(!Array.isArray(l.via)||l.via.length>80||!l.via.every(ref)))fail();
     if(l.arrow!==undefined&&!['none','start','end','both','middle'].includes(l.arrow))fail();
     if(l.weight!==undefined&&(!finite(l.weight)||l.weight<.5||l.weight>4))fail();
     if(l.kind!==undefined&&l.kind!=='force')fail();

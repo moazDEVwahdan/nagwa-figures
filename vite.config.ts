@@ -5,5 +5,14 @@ import react from '@vitejs/plugin-react';
 export default defineConfig({
   plugins: [react()],
   base: './',
+  optimizeDeps: { exclude: ['@nagwa-limited/mathlive'] },
   build: { target: 'es2020', assetsInlineLimit: 0 },
+  server: {
+    proxy: {
+      '/clip-api': {
+        target: 'http://127.0.0.1:8787',
+        rewrite: (path) => path.replace(/^\/clip-api/, ''),
+      },
+    },
+  },
 });

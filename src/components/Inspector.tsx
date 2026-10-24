@@ -3,7 +3,7 @@ import { ClipInspector, ClipPreview } from './ClipsPanel';
 import { SymbolInspector, SymbolPreview } from './SymbolsPanel';
 import { useEffect, useState } from 'react';
 import { formatNumber, localizeName } from '../core/labels';
-import { geometryOf } from '../core/scene';
+import { geometryOf, resampleFreePath } from '../core/scene';
 import { buildWorld, ownerOfRef, refName, spatialDistance, vlen, vsub } from '../core/world';
 import { DEF_BY_ID, sideLengths } from '../core/shapes2d';
 import { useStore } from '../core/store';
@@ -121,16 +121,21 @@ function ConstructionList() {
           </div>
           <div className="cons">
             {lines.map((l) => (
-              <div key={l.id} className="con-row">
-                <b>{nm(l.a)}{nm(l.b)}</b>
-                {l.kind==='force'&&<span className="muted small">force</span>}
-                {l.curve==='arc'&&<span className="muted small">{l.arcFraction===.25?'¼':l.arcFraction===.5?'½':'¾'} arc</span>}
-                <TextField value={l.label.text} placeholder="hidden" onCommit={(t) => patchLine(l.id, { label: { ...l.label, text: t } })} />
-                <label className="check tiny"><input type="checkbox" checked={l.label.unit} onChange={(e) => patchLine(l.id, { label: { ...l.label, unit: e.target.checked } })} />cm</label>
-                <label className="check tiny"><input type="checkbox" checked={l.dashed} onChange={(e) => patchLine(l.id, { dashed: e.target.checked })} />dash</label>
-                <select aria-label={`Arrow on ${nm(l.a)}${nm(l.b)}`} value={l.arrow??'none'} onChange={e=>patchLine(l.id,{arrow:e.target.value as typeof l.arrow})}><option value="none">no arrow</option><option value="start">start</option><option value="end">end</option><option value="both">both</option><option value="middle">middle</option></select>
-                <label className="field tiny"><span>weight</span><input aria-label={`Line weight ${nm(l.a)}${nm(l.b)}`} type="number" min={.5} max={4} step={.1} value={l.weight??1} onChange={e=>patchLine(l.id,{weight:Math.max(.5,Math.min(4,Number(e.target.value)||1))})}/></label>
-                <button className="icon-btn danger" onClick={() => removeLine(l.id)} aria-label="Delete line">✕</button>
+              <div key={l.id} className="con-row con-line">
+                <div className="con-head">
+                  <b>{nm(l.a)}{nm(l.b)}</b>
+                  {l.kind==='force'&&<span className="muted small">force</span>}
+                  {l.curve==='arc'&&<span className="muted small">{l.arcFraction===.25?'¼':l.arcFraction===.5?'½':'¾'} arc</span>}
+                  {l.curve==='spline'&&<span className="muted small">curve</span>}
+                  <button className="icon-btn danger" onClick={() => removeLine(l.id)} aria-label="Delete line">✕</button>
+                </div>
+                <div className="con-tools">
+                  <TextField value={l.label.text} placeholder="hidden" onCommit={(t) => patchLine(l.id, { label: { ...l.label, text: t } })} />
+                  <label className="check tiny"><input type="checkbox" checked={l.label.unit} onChange={(e) => patchLine(l.id, { label: { ...l.label, unit: e.target.checked } })} />cm</label>
+                  <label className="check tiny"><input type="checkbox" checked={l.dashed} onChange={(e) => patchLine(l.id, { dashed: e.target.checked })} />dash</label>
+                  <select aria-label={`Arrow on ${nm(l.a)}${nm(l.b)}`} value={l.arrow??'none'} onChange={e=>patchLine(l.id,{arrow:e.target.value as typeof l.arrow})}><option value="none">no arrow</option><option value="start">start</option><option value="end">end</option><option value="both">both</option><option value="middle">middle</option></select>
+                  <label className="field tiny"><span>weight</span><input aria-label={`Line weight ${nm(l.a)}${nm(l.b)}`} type="number" min={.5} max={4} step={.1} value={l.weight??1} onChange={e=>patchLine(l.id,{weight:Math.max(.5,Math.min(4,Number(e.target.value)||1))})}/></label>
+                </div>
               </div>
             ))}
           </div>
@@ -185,7 +190,7 @@ export function Inspector() {
         {shapes.map((s, i) => (
           <button key={s.id} className={`layer ${s.id === selectedId ? 'on' : ''}`} onClick={() => select(s.id)}>
             {s.symbol?<span className="layer-symbol-icon"><SymbolPreview symbol={s.symbol}/></span>:s.clip?<span className="layer-symbol-icon"><ClipPreview clip={s.clip} size={22}/></span>:<ShapeIcon defId={s.defId} size={22} />}
-            <span>{s.clip?.name??s.symbol?.name??DEF_BY_ID[s.defId].label}</span>
+            <span>{s.caption?(s.caption.en.trim()||s.caption.ar.trim()||'Text'):s.clip?.name??s.symbol?.name??DEF_BY_ID[s.defId].label}</span>
             <small>#{i + 1}</small>
           </button>
         ))}
@@ -194,7 +199,8 @@ export function Inspector() {
       {sel?.axes && <AxesInspector key={sel.id} s={sel} />}
       {sel?.symbol&&<div className="panel"><div className="insp-title">{sel.symbol.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><SymbolInspector symbolId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
       {sel?.clip&&<div className="panel"><div className="insp-title">{sel.clip.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><ClipInspector clipId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
-      {sel && !sel.axes && !sel.symbol && !sel.clip && <ShapePanel s={sel} style={style} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
+      {sel?.caption&&<div className="panel"><div className="insp-title">Text<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><Tooltip tip="Arabic and English are edited separately in the bar above the drawing. Math goes in backticks, like QMS."><button type="button" className="btn wide" onClick={()=>useStore.getState().setTextComposer(sel.id)}>Edit Arabic / English</button></Tooltip><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
+      {sel && !sel.axes && !sel.symbol && !sel.clip && !sel.caption && <ShapePanel s={sel} style={style} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
     </aside>
   );
 }
@@ -207,7 +213,16 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
   const def = DEF_BY_ID[s.defId];
   const geo = geometryOf(s);
   const n = geo.points.length;
-  const setParam = (key: string, v: number) => patch({ params: { ...s.params, [key]: v } }, true);
+  const setParam = (key: string, v: number) => {
+    if (s.path && key === 'n') {
+      const N = Math.max(2, Math.min(20, Math.round(v)));
+      const closed = !!s.pathClosed && N >= 3;
+      const path = resampleFreePath(s.path, N, closed);
+      patch({ params: { ...s.params, n: N }, path, pathClosed: closed }, true);
+      return;
+    }
+    patch({ params: { ...s.params, [key]: v } }, true);
+  };
   const setArr = <K extends 'names' | 'sides' | 'angles'>(k: K, i: number, v: ShapeInstance[K][number]) => {
     const arr = [...s[k]] as ShapeInstance[K];
     (arr as unknown[])[i] = v;
@@ -222,13 +237,24 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
   return (
     <div className="panel">
       <div className="insp-title">
-        {def.label}
+        {s.path ? (s.pathClosed && n >= 3 ? 'Free polygon' : n === 2 ? 'Free line' : 'Free polyline') : def.label}
         <span className="actions">
           <Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={onDup}>⧉</button></Tooltip>
           <Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={onDelete}>✕</button></Tooltip>
         </span>
       </div>
       {geo.error && <div className="warn">{geo.error}</div>}
+
+      {s.path && (
+        <div className="checks">
+          <label className="check"><input type="checkbox" checked={!!s.pathClosed && n >= 3} disabled={n < 3} onChange={(e) => {
+            const closed = e.target.checked && n >= 3;
+            patch({ pathClosed: closed }, true);
+          }} />Closed polygon</label>
+          <label className="check"><input type="checkbox" checked={!!s.pathDashed} onChange={(e) => patch({ pathDashed: e.target.checked })} />Dashed</label>
+          <label className="check"><input type="checkbox" checked={!!s.pathCurved} onChange={(e) => patch({ pathCurved: e.target.checked })} />Smooth curve</label>
+        </div>
+      )}
 
       <div className="group-title">Dimensions <small>for the drawing only — figure is auto-scaled</small></div>
       <div className="fields">
@@ -270,7 +296,7 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
         <label className="check"><input type="checkbox" checked={s.flipY} onChange={(e) => patch({ flipY: e.target.checked })} />Flip vertical</label>
       </div>
       <div className="group-title">Labels</div>
-      <Tooltip tip="Locked labels (names, lengths, angles) can't be dragged, so nothing moves by accident. The top-bar lock locks every shape at once.">
+      <Tooltip tip="Locked labels (names, lengths, angles) can't be dragged. Unlock, then drag to fine-tune; double-click a label to reset it. Hold Shift while scaling to snap to 5%. The top-bar lock locks every shape at once.">
         <label className="check"><input type="checkbox" checked={s.locked} onChange={() => useStore.getState().toggleShapeLock(s.id)} />Lock this shape's labels</label>
       </Tooltip>
       <div className="split2">
@@ -319,7 +345,9 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
           </div>
 
           {!geo.solid && s.defId === 'mech-wedge' && <>
-          <div className="group-title">Angle at the base</div>
+          <Tooltip tip="The label can be any value, even if it is not the true slope angle. A horizontal base is drawn from the lower end under the incline.">
+            <div className="group-title">Angle at the base</div>
+          </Tooltip>
           <div className="rows">
             <div className="row-item">
               <label className="check tiny"><input type="checkbox" checked={s.angles[0]?.show ?? false} onChange={(e) => setArr('angles', 0, { ...(s.angles[0] ?? { show: false, text: '', arc: true }), show: e.target.checked })} /><b>Show</b></label>
@@ -327,7 +355,6 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
               <label className="check tiny"><input type="checkbox" checked={s.angles[0]?.arc ?? true} onChange={(e) => setArr('angles', 0, { ...(s.angles[0] ?? { show: true, text: '', arc: true }), arc: e.target.checked })} />arc</label>
             </div>
           </div>
-          <div className="muted small">The label can be any value, even if it is not the true slope angle. A horizontal base is drawn from the lower end under the incline.</div>
           </>}
           {!geo.solid && s.defId !== 'mech-wedge' && <>
           <div className="group-title">Angles</div>
@@ -353,7 +380,6 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
           </div>
         </>
       )}
-      <div className="muted hint">Tip: unlock, then drag labels to fine-tune; double-click a label to reset just that one. Hold Shift while scaling to snap to 5%.</div>
     </div>
   );
 }
@@ -379,7 +405,9 @@ function SolidControls({ s, patch }: { s: ShapeInstance; patch: (p: Partial<Shap
     </div>
     <label className="check"><input type="checkbox" checked={settings.showHidden} onChange={e => set({ showHidden: e.target.checked })} />Show hidden edges (dashed)</label>
     {geometry.guides.length > 0 && <>
+      <Tooltip tip="Lengths come from the solid's 3D dimensions. Rotate the view to reveal other faces.">
       <div className="group-title">3D guides</div>
+      </Tooltip>
       <div className="rows">
         {geometry.guides.map(g => {
           const key = g.key === 'height' ? 'showHeight' : g.key === 'radius' ? 'showRadius' : 'showDiagonal';
@@ -394,6 +422,5 @@ function SolidControls({ s, patch }: { s: ShapeInstance; patch: (p: Partial<Shap
       <button className="btn ghost wide" onClick={() => set({ labels: Object.fromEntries(Object.entries(labels).map(([key, value]) => [key, { ...value, text: geometry.guides.find(g => g.key === key) ? formatNumber(geometry.guides.find(g => g.key === key)!.length) : value.text }])) as SolidSettings['labels'] })}>Fill guide lengths</button>
       {geometry.guides.some(g => g.key === 'height') && <label className="check"><input type="checkbox" checked={s.showRightMarks} onChange={e => patch({ showRightMarks: e.target.checked })} />Mark right angle at altitude foot</label>}
     </>}
-    <div className="muted small">Lengths come from the solid's 3D dimensions. Rotate the view to reveal other faces.</div>
   </>;
 }

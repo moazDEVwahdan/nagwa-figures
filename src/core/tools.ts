@@ -2,7 +2,7 @@ import { allPointRefs, spatialDef, spatialRef } from './world';
 import type { Vec3 } from './shapes3d';
 import { sub3, mul3, unit3, length3, foot3, perpendicular3, solidHits, unprojectPlane } from './spatial';
 import { targetScenePos } from './angleSnap';
-import { geometryOf, newShape, sitOnPoint, uid } from './scene';
+import { geometryOf, newFreePathShape, newShape, sitOnPoint, uid } from './scene';
 import type { ConLine, ConMark, ConPoint, ConstructionPlane, PointDef, Ref, SceneData, ShapeInstance, Vec } from './types';
 import {
   boundaryHits,
@@ -94,6 +94,8 @@ export interface ToolDef {
   tip: string;
   steps: StepKind[];
   prompts: string[];
+  /** Keep accepting clicks until finishOpenTool (Enter or Finish). */
+  openEnded?: boolean;
   run: (data: SceneData, picks: Target[], o: ToolOpts) => ToolResult;
 }
 
@@ -234,6 +236,12 @@ class Builder {
     this.data = { ...this.data, lines: [...this.data.lines, l] };
     return true;
   }
+  addSpline(refs:Ref[],dashed=false){
+    if(refs.length<2)fail('Click at least two points, then finish.');
+    const a=refs[0],b=refs[refs.length-1],via=refs.slice(1,-1);
+    const line:ConLine={id:uid(),a,b,dashed,curve:'spline',via,arrow:'none',label:{text:'',unit:false}};
+    this.lines.push(line);this.data={...this.data,lines:[...this.data.lines,line]};
+  }
   addArc(a:Ref,b:Ref,fraction:0.25|0.5|0.75,side:1|-1,dashed=false){
     if(vlen(vsub(this.pos(a),this.pos(b)))<this.tol)fail('The two points are the same point.');
     const duplicate=[...this.data.lines,...this.lines].some(l=>l.curve==='arc'&&l.arcFraction===fraction&&l.arcSide===side&&sameLine(this,l.a,l.b,a,b));
@@ -290,6 +298,14 @@ function targetRef(b:Builder,t:Target,label=false):Ref{
   if(t.kind==='world')return b.addPoint({t:'world',x:t.x,y:t.y},label);
   return fail('Pick a point, line, or empty position.');
 }
+function pickAttached(data: SceneData, t: Target): boolean {
+  if (t.kind === 'world') return false;
+  if (t.kind === 'free' || t.kind === 'circle') return true;
+  if (t.kind === 'point') return !!ownerOfRef(data, t.ref);
+  if (t.kind === 'line') return !!(ownerOfRef(data, t.a) || ownerOfRef(data, t.b));
+  return false;
+}
+
 function forceArrow(from:Target,to:Target,data:SceneData,chosen:ConLine['arrow']|undefined):ConLine['arrow']{
   if(chosen&&chosen!=='none')return chosen;
   const start=from.kind==='point'?ownerOfRef(data,from.ref):from.kind==='free'?from.shape:undefined;
@@ -536,7 +552,15 @@ export const TOOLS: ToolDef[] = [
     tip: 'Join two points with a line. Hold Shift to snap to 0° / 45° / 90°. Duplicates and segments that already lie on a side are refused.',
     steps: ['pointOrCanvas', 'pointOrCanvas'],
     prompts: ['Click the first point', 'Click the second point (Shift snaps to 0° / 45° / 90° …)'],
-    run: (d, [t1, t2], o) => run(d, (b) => void b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), { dashed: o.dashed, arrow: o.arrow })),
+    run: (d, [t1, t2], o) => run(d, (b) => {
+      if (!pickAttached(d, t1) && !pickAttached(d, t2)) {
+        const a = targetScenePos(d, t1) ?? fail('Could not read that location.');
+        const c = targetScenePos(d, t2) ?? fail('Could not read that location.');
+        b.shapes.push(newFreePathShape([a, c], { dashed: o.dashed }));
+        return;
+      }
+      b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), { dashed: o.dashed, arrow: o.arrow });
+    }),
   },
   {
     id:'arc',
@@ -569,6 +593,43 @@ export const TOOLS: ToolDef[] = [
     run:(d,[from,to],o)=>run(d,b=>{
       const a=targetRef(b,from,false),end=targetRef(b,to,false);
       b.addLine(a,end,{dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
+    }),
+  },
+  {
+    id:'draw-arc',
+    label:'Circular line',
+    group:'Lines',
+    tip:'Click two points for a circular arc. Choose ¼, ½ or ¾ in the options. No shape has to be selected first.',
+    steps:['pointOrCanvas','pointOrCanvas'],
+    prompts:['Click the first end of the arc','Click the second end'],
+    run:(d,[a,b],o)=>run(d,x=>x.addArc(targetRef(x,a,false),targetRef(x,b,false),o.arcFraction,o.arcSide,o.dashed)),
+  },
+  {
+    id:'polyline',
+    label:'Free poly line (straight)',
+    group:'Lines',
+    tip:'Click vertices in order. Press Enter or Finish line to finish. Hold Shift for 0° / 45° / 90°.',
+    steps:['pointOrCanvas'],
+    prompts:['Click the first point','Click the next point (Enter or Finish line to finish)'],
+    openEnded:true,
+    run:(d,picks,o)=>run(d,b=>{
+      if(picks.length<2)fail('Click at least two points, then press Enter or Finish line.');
+      const pts=picks.map(t=>targetScenePos(d,t)??fail('Could not read that location.'));
+      b.shapes.push(newFreePathShape(pts,{dashed:o.dashed}));
+    }),
+  },
+  {
+    id:'polyline-curve',
+    label:'Free poly line (curved)',
+    group:'Lines',
+    tip:'Click vertices in order for a smooth curve. Press Enter or Finish line to finish.',
+    steps:['pointOrCanvas'],
+    prompts:['Click the first point','Click the next point (Enter or Finish line to finish)'],
+    openEnded:true,
+    run:(d,picks,o)=>run(d,b=>{
+      if(picks.length<2)fail('Click at least two points, then press Enter or Finish line.');
+      const pts=picks.map(t=>targetScenePos(d,t)??fail('Could not read that location.'));
+      b.shapes.push(newFreePathShape(pts,{curved:true,dashed:o.dashed}));
     }),
   },
   {
@@ -911,4 +972,6 @@ export function stepHint(step: StepKind): string {
   }
 }
 
-export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point'];
+export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
+/** Line / Force / circular / polyline tiles in Shapes → Lines (not listed again under Constructions). */
+export const SHAPE_LINE_TOOLS = ['segment', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];

@@ -17,7 +17,7 @@ import { openCustomWorkspace, closeCustomWorkspace, installCustomDraftAutosave }
 import { openClipWorkspace, closeClipWorkspace } from './core/clipWorkspace';
 import { CustomEditorBar, CustomShapesPanel } from './components/CustomShapesPanel';
 import { ClipStudio } from './components/ClipsPanel';
-import { SymbolUploadButton } from './components/SymbolsPanel';
+import { TextComposer } from './components/TextsPanel';
 
 function ProjectMenu() {
   const input = useRef<HTMLInputElement>(null);
@@ -200,8 +200,9 @@ export default function App() {
       if (e.key === 'Escape') { e.preventDefault(); useStore.getState().cancelInteraction(); (e.target as HTMLElement).blur?.(); return; }
       const tag = (e.target as HTMLElement).tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      const mod = e.ctrlKey || e.metaKey;
       const st = useStore.getState();
+      if (e.key === 'Enter' && st.tool && TOOL_BY_ID[st.tool]?.openEnded) { e.preventDefault(); st.finishOpenTool(); return; }
+      const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? st.redo() : st.undo();
@@ -230,7 +231,6 @@ export default function App() {
         <div className="top-mid">
           <button className={`btn studio-button ${customMode?'on':''}`} onClick={customMode?closeCustomWorkspace:openCustomWorkspace}>{customMode?'Back to drawing':'Go to Custom shapes studio'}</button>
           <button className={`btn studio-button ${clipMode?'on':''}`} onClick={clipMode?closeClipWorkspace:openClipWorkspace}>{clipMode?'Back to drawing':'Go to Picture stamps studio'}</button>
-          {!customMode&&!clipMode&&<SymbolUploadButton />}
           <div className="drawing-file" hidden={customMode||clipMode}>
           <Tooltip tip="Used as the file name: name_ar.png / name_en.png" side="bottom">
             <label className="fname">
@@ -272,6 +272,7 @@ export default function App() {
             <button className={`btn ${largeFigures ? 'on' : ''}`} aria-pressed={largeFigures} onClick={() => setLargeFigures((v) => !v)}>{largeFigures ? 'Exit large view' : 'Large view'}</button>
           </Tooltip>
           </div>
+          <TextComposer />
           <ToolBar />
           {batchEnabled&&!customMode ? <BatchGallery /> : <div className="stage-grid single-canvas"><Preview lang="ar" /><Preview lang="en" /></div>}
         </section>

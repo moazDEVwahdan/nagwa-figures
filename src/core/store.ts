@@ -2,9 +2,9 @@ import { validateAxes } from './axes';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
-import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
+import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
 import { fitScene, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
 
 type Snapshot = SceneData;
@@ -53,6 +53,10 @@ interface Store extends SceneData {
   replaceSymbolInstances: (libraryId: string, symbol: UploadedSymbol) => void;
   addClip: (clip: UploadedClip) => void;
   replaceClipInstances: (libraryId: string, clip: UploadedClip) => void;
+  addCaption: (caption: FigureCaption) => void;
+  /** `new` = composer for a fresh note; a shape id = edit that caption. */
+  textComposer: 'new' | string | null;
+  setTextComposer: (v: 'new' | string | null) => void;
   insertScene: (scene: SceneData) => void;
   removeShape: (id: string) => void;
   duplicateShape: (id: string) => void;
@@ -83,6 +87,7 @@ interface Store extends SceneData {
   setTool: (id: string | null) => void;
   setToolOpts: (p: Partial<ToolOpts>) => void;
   pickTarget: (t: Target) => void;
+  finishOpenTool: () => void;
   ensureLocalPoint: (shapeId: string, x: number, y: number) => { p: string };
   notify: (kind: 'error' | 'info', text: string) => void;
   clearNotice: () => void;
@@ -137,6 +142,35 @@ export const useStore = create<Store>((set, get) => {
     return { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
   };
   const notice = (kind: 'error' | 'info', text: string): Notice => ({ kind, text, n: ++noticeCounter });
+  const commitTool = (picks: Target[]) => {
+    const st = get();
+    const tool = st.tool ? TOOL_BY_ID[st.tool] : null;
+    if (!tool) return;
+    const res = tool.run(data(), picks, st.toolOpts);
+    if (!res.ok) {
+      set({ picks: [], notice: notice('error', res.error) });
+      return;
+    }
+    push();
+    const d = data();
+    let shapes = d.shapes;
+    if (res.showCentre) shapes = shapes.map((s) => (s.id === res.showCentre ? { ...s, center: { ...s.center, show: true } } : s));
+    const added = res.shapes ?? [];
+    const next = fitScene({
+      ...d,
+      shapes: [...shapes, ...added],
+      points: [...d.points, ...res.points],
+      lines: [...d.lines, ...res.lines],
+      marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
+    });
+    set({
+      ...next,
+      selectedId: added[added.length - 1]?.id ?? get().selectedId,
+      picks: [],
+      tool: st.repeatTool ? st.tool : null,
+      notice: notice('info', res.info ? res.info : `${tool.label}: done.${st.repeatTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
+    });
+  };
 
   return {
     ...initial,
@@ -154,7 +188,7 @@ export const useStore = create<Store>((set, get) => {
     setSeparateLabels: (separateLabels) => set({ separateLabels }),
     loadProject: (scene, settings) => {
       push();
-      set({ ...scene, ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null });
+      set({ ...scene, ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null, textComposer: null });
     },
     moveLabel: (kind, id, key, lang, delta) => {
       const langs: Lang[] = get().separateLabels ? [lang] : ["ar", "en"];
@@ -185,7 +219,9 @@ export const useStore = create<Store>((set, get) => {
     axesTool:null,
     repeatTool: false,
     setRepeatTool: repeatTool => set({repeatTool}),
-    cancelInteraction: () => set({tool:null,axesTool:null,picks:[],selectedId:null,notice:null}),
+    textComposer: null,
+    setTextComposer: (textComposer) => set({ textComposer }),
+    cancelInteraction: () => set({tool:null,axesTool:null,picks:[],selectedId:null,notice:null,textComposer:null}),
     toolOpts: DEFAULT_OPTS,
     picks: [],
     notice: null,
@@ -227,6 +263,16 @@ export const useStore = create<Store>((set, get) => {
         set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
       } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
     },
+    addCaption: (caption) => {
+      const ar=caption.ar.slice(0,4000),en=caption.en.slice(0,4000);
+      if(!ar.trim()&&!en.trim()){set({notice:notice('error','Write Arabic or English text first.')});return;}
+      push();
+      const d=data(),fresh=placeNextTo(d.shapes,newCaptionShape({ar,en}));
+      if(!d.shapes.length){
+        const next=fitScene({...d,shapes:[fresh]});
+        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
+      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
+    },
     replaceClipInstances: (libraryId, clip) => {
       const d=data();
       if(!d.shapes.some(shape=>shape.clip?.libraryId===libraryId))return;
@@ -255,7 +301,7 @@ export const useStore = create<Store>((set, get) => {
       push();
       const d = data();
       const old = d.shapes.find(s => s.id === id);
-      const topologyChanged = !!old?.solid && patch.params?.n !== undefined && patch.params.n !== old.params.n;
+      const topologyChanged = (!!old?.solid || !!old?.path) && patch.params?.n !== undefined && patch.params.n !== old.params.n;
       const shapes = d.shapes.map((s) => (s.id === id ? syncArrays(mergeShapePatch(s, { ...patch, ...(topologyChanged ? { sides: [], nudge: {}, nudgeByLang: undefined } : {}) })) : s));
       let next: SceneData = { ...d, shapes };
       if (topologyChanged) {
@@ -309,7 +355,7 @@ export const useStore = create<Store>((set, get) => {
     },
     clearAll: () => {
       push();
-      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [] });
+      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [], textComposer: null });
     },
     setTheme: (theme) => set({ theme }),
     setFileName: (fileName) => set({ fileName }),
@@ -346,6 +392,12 @@ export const useStore = create<Store>((set, get) => {
     },
 
     setTool: (tool) => set({ tool, axesTool:null, picks: [], notice: tool ? notice('info', stepHint(TOOL_BY_ID[tool].steps[0])) : null }),
+    finishOpenTool: () => {
+      const st = get();
+      const tool = st.tool ? TOOL_BY_ID[st.tool] : null;
+      if (!tool?.openEnded) return;
+      commitTool(st.picks);
+    },
     setToolOpts: (p) => set({ toolOpts: { ...get().toolOpts, ...p } }),
     notify: (kind, text) => set({ notice: notice(kind, text) }),
     clearNotice: () => set({ notice: null }),
@@ -353,7 +405,7 @@ export const useStore = create<Store>((set, get) => {
       const st = get();
       const tool = st.tool ? TOOL_BY_ID[st.tool] : null;
       if (!tool) return;
-      const step = tool.steps[st.picks.length];
+      const step = tool.steps[Math.min(st.picks.length, tool.steps.length - 1)];
       if (!stepAccepts(step, t)) {
         set({ notice: notice('error', stepHint(step)) });
         return;
@@ -367,34 +419,11 @@ export const useStore = create<Store>((set, get) => {
         return;
       }
       const picks = [...st.picks, t];
-      if (picks.length < tool.steps.length) {
-        set({ picks, notice: notice('info', tool.prompts[picks.length] ?? stepHint(tool.steps[picks.length])) });
+      if (tool.openEnded || picks.length < tool.steps.length) {
+        set({ picks, notice: notice('info', tool.prompts[Math.min(picks.length, tool.prompts.length - 1)] ?? (tool.openEnded ? 'Click the next point, or press Enter to finish.' : stepHint(tool.steps[Math.min(picks.length, tool.steps.length - 1)]))) });
         return;
       }
-      const res = tool.run(data(), picks, st.toolOpts);
-      if (!res.ok) {
-        set({ picks: [], notice: notice('error', res.error) });
-        return;
-      }
-      push();
-      const d = data();
-      let shapes = d.shapes;
-      if (res.showCentre) shapes = shapes.map((s) => (s.id === res.showCentre ? { ...s, center: { ...s.center, show: true } } : s));
-      const added = res.shapes ?? [];
-      const next = fitScene({
-        ...d,
-        shapes: [...shapes, ...added],
-        points: [...d.points, ...res.points],
-        lines: [...d.lines, ...res.lines],
-        marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
-      });
-      set({
-        ...next,
-        selectedId: added[added.length - 1]?.id ?? get().selectedId,
-        picks: [],
-        tool: st.repeatTool ? st.tool : null,
-        notice: notice('info', res.info ? res.info : `${tool.label}: done.${st.repeatTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
-      });
+      commitTool(picks);
     },
 
     patchPoint: (id, patch) => {

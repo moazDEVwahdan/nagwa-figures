@@ -199,7 +199,7 @@ export function pruneUnresolved(data: SceneData): SceneData {
     const w = buildWorld(cur);
     const points = cur.points.filter((p) => w.pt.get(p.id));
     const ok = (r: Ref) => (w.ref(r) ? true : false);
-    const lines = cur.lines.filter((l) => ok(l.a) && ok(l.b));
+    const lines = cur.lines.filter((l) => ok(l.a) && ok(l.b) && !(l.via??[]).some(r=>!ok(r)));
     const marks = cur.marks.filter((m) => ((m.kind === 'right'||m.kind==='attachment') ? ok(m.at) && ok(m.a) && ok(m.b) : ok(m.a) && ok(m.b)));
     const same = points.length === cur.points.length && lines.length === cur.lines.length && marks.length === cur.marks.length;
     cur = { ...cur, points, lines, marks };
@@ -251,7 +251,7 @@ export function refName(data: SceneData, r: Ref): string {
 export function allPointRefs(data: SceneData): Ref[] {
   const out: Ref[] = [];
   for (const s of data.shapes) {
-    if(s.axes||s.symbol)continue;
+    if(s.axes||s.symbol||s.clip||s.caption)continue;
     const geo = geometryOf(s);
     geo.points.forEach((_, i) => out.push({ s: s.id, i }));
     if ((geo.solid || geo.circle) && s.center.show) out.push({ c: s.id });
