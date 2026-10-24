@@ -156,7 +156,7 @@ function AnchorPad({ shape }: { shape: ShapeInstance }) {
   return (
     <div className="tool-opts">
       <div className="tool-opts-title">9-position points</div>
-      <div className="muted small">Click a place to show or hide it on the figure. Several can be on at once. None are on until you choose them.</div>
+      <div className="muted small">Show or hide a point. Off until you pick one.</div>
       <div className="anchor-grid" role="group" aria-label="Nine-position points">
         {ANCHOR_KEYS.map(key => (
           <button key={key} type="button" className={`chip ${active(key) ? 'on' : ''}`} aria-pressed={active(key)} title={key} onClick={() => toggle(shape.id, key)}>{ANCHOR_LABELS[key]}</button>
@@ -214,6 +214,8 @@ export function Sidebar() {
   useEffect(()=>{if(tool&&!allowedKey.split(',').includes(tool))setTool(null);},[tool,allowedKey,setTool]);
   const [cw, setCw] = useState<string | null>(null);
   const [ch, setCh] = useState<string | null>(null);
+  const [pane, setPane] = useState<'setup' | 'shapes' | 'tools'>(selected ? 'tools' : 'shapes');
+  useEffect(() => { if (tool) setPane('tools'); }, [tool]);
 
   const applySize = () => {
     const w = Math.round(Number(cw ?? canvas.w));
@@ -227,7 +229,7 @@ export function Sidebar() {
       <div className="grid">
         {SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}
         <Tooltip tip="Pick a start and an endpoint. An empty end gets an arrow tip; a point on another shape gets a mid-arrow on that segment.">
-          <button className={`tile ${tool==='force-line'?'on':''}`} onClick={()=>setTool(tool==='force-line'?null:'force-line')}>
+          <button className={`tile ${tool==='force-line'?'on':''}`} onClick={()=>{ const next=tool==='force-line'?null:'force-line'; setTool(next); if(next) setPane('tools'); }}>
             <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
               <path d="M3 12h13"/>
               <path d="M13 7l7 5-7 5z" fill="currentColor" stroke="none"/>
@@ -239,105 +241,123 @@ export function Sidebar() {
     </>
   );
 
+  const canvasBlock = (
+    <>
+      <div className="chips">
+        {ASPECTS.map((a) => (
+          <Tooltip key={a.label} tip={`${a.w} × ${a.h} px`} side="bottom">
+            <button className={`chip ${canvas.w === a.w && canvas.h === a.h ? 'on' : ''}`} onClick={() => setCanvas({ w: a.w, h: a.h })}>
+              {a.label}
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+      <div className="row2">
+        <label>
+          <span>W <small className="unit">px</small></span>
+          <input type="number" aria-label="Canvas width in pixels" value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+        </label>
+        <label>
+          <span>H <small className="unit">px</small></span>
+          <input type="number" aria-label="Canvas height in pixels" value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+        </label>
+      </div>
+    </>
+  );
+  const styleBlock = (
+    <>
+      <label className="slider">
+        <span>Line weight <b>{style.stroke.toFixed(1)}</b></span>
+        <input type="range" min={1.5} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
+      </label>
+      <label className="slider">
+        <span>Label size <b>{Math.round(style.fontSize/38*100)}%</b></span>
+        <input type="range" min={12} max={76} step={1} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
+      </label>
+      <label className="slider">
+        <span>Figure size on canvas <b>{Math.round(style.fill * 100)}%</b></span>
+        <input type="range" min={0.4} max={0.9} step={0.01} value={style.fill} onChange={(e) => setStyle({ fill: Number(e.target.value) })} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={style.italicLetters} onChange={(e) => setStyle({ italicLetters: e.target.checked })} />
+        Italic English letters
+      </label>
+      <Tooltip tip="Arabic letter used for point D. Your sample slides use ء.">
+        <label className="check">
+          <input type="checkbox" checked={style.dAsHamza} onChange={(e) => setStyle({ dAsHamza: e.target.checked })} />
+          Arabic D as ء (instead of د)
+        </label>
+      </Tooltip>
+    </>
+  );
+
   return (
     <aside className="sidebar">
-      <Section title="Canvas">
-        <div className="chips">
-          {ASPECTS.map((a) => (
-            <Tooltip key={a.label} tip={`${a.w} × ${a.h} px`} side="bottom">
-              <button className={`chip ${canvas.w === a.w && canvas.h === a.h ? 'on' : ''}`} onClick={() => setCanvas({ w: a.w, h: a.h })}>
-                {a.label}
-              </button>
-            </Tooltip>
-          ))}
-        </div>
-        <div className="row2">
-          <label>
-            <span>W <small className="unit">px</small></span>
-            <input type="number" aria-label="Canvas width in pixels" value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
-          </label>
-          <label>
-            <span>H <small className="unit">px</small></span>
-            <input type="number" aria-label="Canvas height in pixels" value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
-          </label>
-        </div>
-      </Section>
+      <div className="sidebar-tabs" role="tablist" aria-label="Left panel">
+        <button type="button" role="tab" className={`sidebar-tab ${pane==='setup'?'on':''}`} aria-selected={pane==='setup'} onClick={()=>setPane('setup')}>Setup</button>
+        <button type="button" role="tab" className={`sidebar-tab ${pane==='shapes'?'on':''}`} aria-selected={pane==='shapes'} onClick={()=>setPane('shapes')}>Shapes</button>
+        <button type="button" role="tab" className={`sidebar-tab ${pane==='tools'?'on':''}`} aria-selected={pane==='tools'} onClick={()=>setPane('tools')}>Tools</button>
+      </div>
+      <div className="sidebar-scroll">
+        {pane==='setup' && (
+          <>
+            <Section title="Canvas">{canvasBlock}</Section>
+            <Section title="Style">{styleBlock}</Section>
+          </>
+        )}
 
-      <Section title="Style" open={false}>
-        <label className="slider">
-          <span>Line weight <b>{style.stroke.toFixed(1)}</b></span>
-          <input type="range" min={1.5} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
-        </label>
-        <label className="slider">
-          <span>Label size <b>{Math.round(style.fontSize/38*100)}%</b></span>
-          <input type="range" min={12} max={76} step={1} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
-        </label>
-        <label className="slider">
-          <span>Figure size on canvas <b>{Math.round(style.fill * 100)}%</b></span>
-          <input type="range" min={0.4} max={0.9} step={0.01} value={style.fill} onChange={(e) => setStyle({ fill: Number(e.target.value) })} />
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={style.italicLetters} onChange={(e) => setStyle({ italicLetters: e.target.checked })} />
-          Italic English letters
-        </label>
-        <Tooltip tip="Arabic letter used for point D. Your sample slides use ء.">
-          <label className="check">
-            <input type="checkbox" checked={style.dAsHamza} onChange={(e) => setStyle({ dAsHamza: e.target.checked })} />
-            Arabic D as ء (instead of د)
-          </label>
-        </Tooltip>
-      </Section>
+        {pane==='shapes' && (
+          <>
+            <div className="shape-families" aria-label="Drawing kit">{KITS.map(k=><Tooltip key={k.id} tip={k.tip}><button className={`shape-family ${k.id===drawingKit?'on':''}`} aria-pressed={k.id===drawingKit} onClick={()=>useStore.getState().setDrawingKit(k.id)}>{k.label}</button></Tooltip>)}</div>
+            {drawingKit==='mechanics' ? (
+              <>
+                <p className="family-caption">Click a body to add it. Force, wall and hinge also live on a selected figure.</p>
+                {mechanicsTiles}
+              </>
+            ) : (
+              <>
+                <div className="shape-families" aria-label="Shape families">{families.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length+(g==='Mechanics'?1:0)}</span></button>)}</div>
+                <p className="family-caption">Add a {shapeFamily==='3D solids'?'solid':shapeFamily==='Mechanics'?'mechanics part':'shape'}</p>
+                {shapeFamily==='Mechanics'?mechanicsTiles:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
+              </>
+            )}
+            {drawingKit==='geometry'&&<Section title="Axes" count={SHAPE_DEFS.filter(d=>d.group==='Axes').length} open={false}>
+              <div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Axes').map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>
+            </Section>}
+            <Section title="Symbols" count={symbolCount} open={false}><SymbolsPanel /></Section>
+            <Section title="Picture stamps" count={clipCount} open={false}><ClipsPanel /></Section>
+            {!customMode&&<Section title="Custom shapes" open={false}><CustomShapePicker /></Section>}
+          </>
+        )}
 
-      <Section title="Drawing kit">
-        <div className="shape-families" aria-label="Drawing kit">{KITS.map(k=><Tooltip key={k.id} tip={k.tip}><button className={`shape-family ${k.id===drawingKit?'on':''}`} aria-pressed={k.id===drawingKit} onClick={()=>useStore.getState().setDrawingKit(k.id)}>{k.label}</button></Tooltip>)}</div>
-      </Section>
-
-      {drawingKit==='mechanics' ? (
-        <Section title="Mechanics" count={SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).length+1}>
-          <p className="family-caption">Bodies and supports. Force, wall, hinge, particle and block can also be constructions on a selected figure.</p>
-          {mechanicsTiles}
-        </Section>
-      ) : (
-        <Section title={drawingKit==='free'?'Free drawing':'Shape library'} count={SHAPE_DEFS.filter(d=>!d.hidden&&(drawingKit==='free'||d.group!=='Axes'&&d.group!=='Mechanics')).length}>
-          <div className="shape-families" aria-label="Shape families">{families.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length+(g==='Mechanics'?1:0)}</span></button>)}</div>
-          <p className="family-caption">Choose a {shapeFamily==='3D solids'?'solid':shapeFamily==='Mechanics'?'mechanics part':'shape variant'} to add</p>
-          {shapeFamily==='Mechanics'?mechanicsTiles:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
-        </Section>
-      )}
-
-      {drawingKit==='geometry'&&<Section title="Axes" count={SHAPE_DEFS.filter(d=>d.group==='Axes').length}>
-        <div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Axes').map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>
-      </Section>}
-      <Section title="Symbols" count={symbolCount}><SymbolsPanel /></Section>
-      <Section title="Picture stamps" count={clipCount}><ClipsPanel /></Section>
-      {!customMode&&<Section title="Custom shapes"><CustomShapePicker /></Section>}
-
-      {selected&&!selected.symbol&&<Section title="Constructions" count={selected.axes?undefined:allowed.length}>
-        {selected.axes?<AxesConstructions key={selected.id} s={selected}/>:<>
-        <div className="muted small">{hasSolids ? "Tools for this solid. Choose a plane or face below. Circle tools use the base rim or sphere equator." : "Tools for the selected shape. Esc returns to select / move."}</div>
-        {canHaveAnchors(selected)&&<AnchorPad shape={selected}/>}
-        {TOOL_GROUPS.map((g) => {
-          const list=TOOLS.filter((t) => t.group === g && allowed.includes(t.id));
-          if(!list.length)return null;
-          return (
-          <div key={g} className="tool-group">
-            <div className="tool-group-title">{g}</div>
-            <div className="grid">
-              {list.map((t) => (
-                <Tooltip key={t.id} tip={t.tip}>
-                  <button className={`tile tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)}>
-                    <span>{t.label}</span>
-                  </button>
-                </Tooltip>
-              ))}
-            </div>
-            <ToolOptions group={g} />
-          </div>
-          );
-        })}
-        </>}
-      </Section>}
-
+        {pane==='tools' && (
+          selected&&!selected.symbol ? (
+            selected.axes ? <AxesConstructions key={selected.id} s={selected}/> : <>
+              <div className="muted small">{hasSolids ? 'Tools for this solid. Pick a plane or face if needed.' : 'Tools for the selected shape. Esc returns to select / move.'}</div>
+              {canHaveAnchors(selected)&&<AnchorPad shape={selected}/>}
+              {TOOL_GROUPS.map((g) => {
+                const list=TOOLS.filter((t) => t.group === g && allowed.includes(t.id));
+                if(!list.length)return null;
+                return (
+                <div key={g} className="tool-group">
+                  <div className="tool-group-title">{g}</div>
+                  <div className="grid">
+                    {list.map((t) => (
+                      <Tooltip key={t.id} tip={t.tip}>
+                        <button className={`tile tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)}>
+                          <span>{t.label}</span>
+                        </button>
+                      </Tooltip>
+                    ))}
+                  </div>
+                  <ToolOptions group={g} />
+                </div>
+                );
+              })}
+            </>
+          ) : <p className="muted small">Select a figure first, then its construction tools appear here.</p>
+        )}
+      </div>
     </aside>
   );
 }
