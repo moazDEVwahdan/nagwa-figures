@@ -11,7 +11,7 @@ export function BatchImport(){
   const input=useRef<HTMLInputElement>(null);
   const [open,setOpen]=useState(false),[text,setText]=useState(''),[preview,setPreview]=useState<CsvPreview|null>(null),[err,setErr]=useState('');
   const existing=useBatchStore(s=>s.rows.length>0);
-  const check=(value:string)=>{setText(value);setErr('');setPreview(previewCsv(value,useCustomStore.getState().shapes,useStore.getState().style));};
+  const check=(value:string)=>{const s=useStore.getState();setText(value);setErr('');setPreview(previewCsv(value,useCustomStore.getState().shapes,s.style,Math.min(s.canvas.w,s.canvas.h)));};
   return <>
     <button className="btn" onClick={()=>setOpen(true)}>CSV batch</button>
     {open&&<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
@@ -35,7 +35,7 @@ export function BatchImport(){
       <details className="csv-help"><summary>Columns and supported shapes</summary>
         <p>Saved custom figures: use <b>custom:Name</b> or their exact name in shape. Import their collection first. Custom rows accept id and canvas size columns; geometry and labels come from the saved figure.</p>
         <p><b>shape</b> is required. <b>id</b> sets the output name. Blank optional cells use defaults.</p>
-        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: 3:4, 4:3, 1:1, 16:9. <b>canvas_width</b> and <b>canvas_height</b>: both required for a custom size (200–4000 pixels).</p>
+        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: 3:4 (270×360), 4:3 (560×420), 1:1 (360×360), 16:9 (560×315), mcq-portrait (400×320), mcq-landscape (320×400), mcq-square (320×320). <b>canvas_width</b> and <b>canvas_height</b>: both required. Question images stay within 360px portrait height, 560px landscape width, or 360px square. An MCQ choice limits one side to 320px.</p>
         <p><b>names</b>: English vertex names separated by |; Arabic names are generated automatically. <b>rotation</b>: degrees. <b>scale</b>: percent (10–1000). <b>show_dimensions</b>: true/false. <b>case_mode</b>: upper/lower. <b>center_name</b>: circle/solid centre name.</p>
         <p>Numbers can use English or Arabic digits. Files may use comma, semicolon or tab separators. Each row starts with one shape; add other shapes and constructions during review.</p>
         <table className="csv-table"><thead><tr><th>Shape ID</th><th>Name</th><th>Parameters (defaults)</th></tr></thead><tbody>{SHAPE_DEFS.filter(d=>!d.hidden).map(d=><tr key={d.id}><td>{d.id}</td><td>{d.label}</td><td>{d.params.map(p=>`${p.key}=${p.def}`).join('; ')}</td></tr>)}</tbody></table>

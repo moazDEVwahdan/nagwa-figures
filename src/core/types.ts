@@ -154,6 +154,8 @@ export type PointDef =
   | { t: 'cross'; a: Ref; b: Ref; c: Ref; d: Ref }
   /** Crossing of the infinite line a-b with a circle. `which` picks the intersection ordered along a→b. */
   | { t: 'lineCircle'; a: Ref; b: Ref; shape: string; which: 0 | 1 }
+  /** Crossing of two circles. `which` is the angle order around `shape`. */
+  | { t: 'circs'; shape: string; other: string; which: 0 | 1 }
   /** Point on a circle at a local angle (degrees, rotates with the shape). */
   | { t: 'circ'; shape: string; angle: number };
 
@@ -163,6 +165,8 @@ export interface ConPoint {
   id: string;
   /** Canonical English name; '' for helper points that have no label. */
   name: string;
+  /** Arabic glyph for this point. Missing means the Arabic letter is derived from `name`. */
+  nameAr?: string;
   showLabel: boolean;
   dot: boolean;
   def: PointDef;
@@ -198,6 +202,8 @@ export interface ConLine {
 export type ConMark =
   | { id: string; kind: 'right'; at: Ref; a: Ref; b: Ref }
   | { id: string; kind: 'tick' | 'arrow'; a: Ref; b: Ref; n: number }
+  /** Tick or arrow on a circle. `angle` is local degrees, the same frame as a point on the circle. */
+  | { id: string; kind: 'tick' | 'arrow'; circle: string; angle: number; n: number }
   | { id: string; kind: 'attachment'; item: 'wall' | 'hinge' | 'particle' | 'block'; at: Ref; a: Ref; b: Ref; side: 1 | -1; size?: number };
 
 export interface StyleSettings {

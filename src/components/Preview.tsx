@@ -2,9 +2,9 @@ import { axisTick, unprojectAxes, projectAxes } from '../core/axes';
 import { pickAxisCoordinate } from '../core/axisActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cardinalGuide, extraGuideAngles, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
-import { fromUnits, toUnits, placeShape } from '../core/scene';
+import { fromUnits, geometryOf, toUnits, placeShape } from '../core/scene';
 import { useStore } from '../core/store';
-import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, type Target } from '../core/tools';
+import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, stepAccepts, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
 import { buildWorld, fromPx, toPx } from '../core/world';
 import { SceneSvg } from './SceneSvg';
@@ -20,6 +20,45 @@ type Drag =
   | { mode: 'conLabel'; kind: 'point' | 'line'; id: string; start: Vec; nudge: Vec };
 
 const DRAG_THRESHOLD_PX = 5; // screen pixels the pointer must travel before anything moves
+
+const INTERSECTION_PX = 18;
+
+function markTarget(el: Element): Target | null {
+  const kind = el.getAttribute('data-xmark');
+  if (kind === 'cc') {
+    const shape = el.getAttribute('data-shape') ?? '';
+    const other = el.getAttribute('data-other') ?? '';
+    const which = Number(el.getAttribute('data-which'));
+    const x = Number(el.getAttribute('data-x')), y = Number(el.getAttribute('data-y'));
+    if (!shape || !other || (which !== 0 && which !== 1) || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { kind: 'circles', shape, other, which, x, y };
+  }
+  const a = parseRef(el.getAttribute('data-a')), b = parseRef(el.getAttribute('data-b'));
+  const k = Number(el.getAttribute('data-k'));
+  if (!a || !b || !Number.isFinite(k)) return null;
+  if (kind === 'xc') {
+    const circle = el.getAttribute('data-circle') ?? '';
+    const which = Number(el.getAttribute('data-which'));
+    return circle && (which === 0 || which === 1) ? { kind: 'line', a, b, k, via: { circle, which } } : null;
+  }
+  if (kind === 'x') {
+    const c = parseRef(el.getAttribute('data-c')), d = parseRef(el.getAttribute('data-d'));
+    return c && d ? { kind: 'line', a, b, k, via: { a: c, b: d } } : null;
+  }
+  return null;
+}
+
+function nearestMark(root: HTMLElement | null, p: Vec): { d: number; el: Element; target: Target } | null {
+  const svg = root?.querySelector('svg');
+  if (!svg) return null;
+  let best: { d: number; el: Element; target: Target } | null = null;
+  for (const el of svg.querySelectorAll('[data-xmark]')) {
+    const d = Math.hypot(p.x - Number(el.getAttribute('cx')), p.y - Number(el.getAttribute('cy')));
+    const target = d <= INTERSECTION_PX ? markTarget(el) : null;
+    if (target && (!best || d < best.d)) best = { d, el, target };
+  }
+  return best;
+}
 
 function parseRef(s: string | null): Ref | null {
   if (!s) return null;
@@ -90,6 +129,29 @@ export function Preview({ lang }: { lang: Lang }) {
     const p = toSvg(e);
     const hotEl = (e.target as Element).closest('[data-hot]');
     const kind = hotEl?.getAttribute('data-hot');
+    const toolDef = st.tool ? TOOL_BY_ID[st.tool] : null;
+    const step = toolDef ? toolDef.steps[Math.min(st.picks.length, toolDef.steps.length - 1)] : null;
+    const mark = nearestMark(svgWrap.current, p);
+    const pointDist = hotEl && (kind === 'p' || kind === 'snap')
+      ? Math.hypot(p.x - Number(hotEl.getAttribute('cx')), p.y - Number(hotEl.getAttribute('cy')))
+      : Infinity;
+    if (mark && step && mark.d < pointDist) {
+      if (step === 'circle') {
+        const prefer = kind === 'c' ? hotEl?.getAttribute('data-shape') : null;
+        const shape = mark.target.kind === 'line' && mark.target.via && 'circle' in mark.target.via
+          ? mark.target.via.circle
+          : mark.target.kind === 'circles'
+            ? (prefer === mark.target.other ? mark.target.other : mark.target.shape)
+            : null;
+        const s = shape ? st.shapes.find((x) => x.id === shape) : undefined;
+        const c = s && !s.solid ? placeShape(s, st.viewScale, st.canvas).circle : undefined;
+        if (s && c) {
+          const mx = Number(mark.el.getAttribute('cx')), my = Number(mark.el.getAttribute('cy'));
+          const angle = (Math.atan2(-(my - c.c.y), mx - c.c.x) * 180) / Math.PI - s.rotation;
+          return { kind: 'circle', shape: s.id, angle };
+        }
+      } else if (stepAccepts(step, mark.target)) return mark.target;
+    }
     if (hotEl && kind === 'p') {
       const ref = parseRef(hotEl.getAttribute('data-ref'));
       return ref && world.ref(ref) ? { kind: 'point', ref } : null;
@@ -131,9 +193,11 @@ export function Preview({ lang }: { lang: Lang }) {
         const q=unprojectPlane(s,{x:local.x-base.x,y:local.y-base.y},'xz');
         return q?{kind:'circle',shape:s.id,angle:Math.atan2(q.z,q.x)*180/Math.PI}:null;
       }
-      const c = placeShape(s, st.viewScale, st.canvas).center;
       const supplied=hotEl.getAttribute('data-angle');
-      const ang = supplied!==null?Number(supplied):(Math.atan2(-(p.y - c.y), p.x - c.x) * 180) / Math.PI - s.rotation;
+      if (supplied!==null) return { kind: 'circle', shape: s.id, angle: Number(supplied) };
+      const local = fromUnits(s, fromPx(data, p));
+      const geo = geometryOf(s);
+      const ang = Math.atan2(local.y - (geo.circle?.cy ?? 0), local.x - (geo.circle?.cx ?? 0)) * 180 / Math.PI;
       return { kind: 'circle', shape: s.id, angle: ang };
     }
     const u = fromPx(data, p);
@@ -271,16 +335,16 @@ export function Preview({ lang }: { lang: Lang }) {
       if (e.shiftKey) (Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0));
       st.dragShape(d.id, { offset: { x: d.off.x + dx, y: d.off.y + dy } });
     } else if (d.mode === 'scale') {
+      const clamp = (v: number) => Math.min(1e7, Math.max(0.1, v));
       if (e.shiftKey) {
-        let k = d.scale0 * (Math.hypot(p.x - d.center.x, p.y - d.center.y) / d.dist0);
-        k = Math.round(k / 0.05) * 0.05;
-        if (Number.isFinite(k)) st.dragShape(d.id, { scale: Math.min(1e7, Math.max(0.1, k)), scaleX: 1, scaleY: 1 });
-      } else {
         const rx = Math.max(Math.abs(d.start.x - d.center.x), 4);
         const ry = Math.max(Math.abs(d.start.y - d.center.y), 4);
-        const sx = Math.min(1e7, Math.max(0.1, d.scaleX0 * Math.abs(p.x - d.center.x) / rx));
-        const sy = Math.min(1e7, Math.max(0.1, d.scaleY0 * Math.abs(p.y - d.center.y) / ry));
-        if (Number.isFinite(sx) && Number.isFinite(sy)) st.dragShape(d.id, { scaleX: sx, scaleY: sy });
+        const sx = clamp(d.scaleX0 * Math.abs(p.x - d.center.x) / rx);
+        const sy = clamp(d.scaleY0 * Math.abs(p.y - d.center.y) / ry);
+        if (Number.isFinite(sx) && Number.isFinite(sy)) st.dragShape(d.id, { scale: d.scale0, scaleX: sx, scaleY: sy });
+      } else {
+        const k = clamp(d.scale0 * (Math.hypot(p.x - d.center.x, p.y - d.center.y) / d.dist0));
+        if (Number.isFinite(k)) st.dragShape(d.id, { scale: k, scaleX: d.scaleX0, scaleY: d.scaleY0 });
       }
     } else if(d.mode==='rotate'){
       const angle=Math.atan2(-(p.y-d.center.y),p.x-d.center.x)*180/Math.PI;

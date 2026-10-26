@@ -82,15 +82,15 @@ export function parseProjectText(text: string): ProjectDocument {
     for (const k of ['flipX','flipY','showVertexLabels','showVertexDots','showRightMarks','locked']) if (typeof s[k] !== 'boolean') fail();
     if (!Array.isArray(s.sides) || !s.sides.every((x: any) => typeof x.text === 'string' && typeof x.unit === 'boolean') || !Array.isArray(s.angles) || !s.angles.every((x: any) => typeof x.text === 'string' && typeof x.show === 'boolean' && typeof x.arc === 'boolean')) fail();
   }
-  const defs: Record<string, string[]> = { local: ['shape','x','y'], world: ['x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circ: ['shape','angle'] };
+  const defs: Record<string, string[]> = { local: ['shape','x','y'], world: ['x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circs: ['shape','other','which'], circ: ['shape','angle'] };
   for (const pt of d.points) {
     const f = pt.def;
     if (f?.plane !== undefined && !['xy','xz','yz'].includes(f.plane)) fail();
     if (f?.z !== undefined && (f.t !== 'local' || !finite(f.z))) fail();
-    if (typeof pt.name !== 'string' || typeof pt.showLabel !== 'boolean' || typeof pt.dot !== 'boolean' || !f || !defs[f.t] || !nudges(pt.nudgeByLang) || (pt.nudge !== undefined && !vec(pt.nudge))) fail();
+    if (typeof pt.name !== 'string' || (pt.nameAr !== undefined && (typeof pt.nameAr !== 'string' || pt.nameAr.length > 32)) || typeof pt.showLabel !== 'boolean' || typeof pt.dot !== 'boolean' || !f || !defs[f.t] || !nudges(pt.nudgeByLang) || (pt.nudge !== undefined && !vec(pt.nudge))) fail();
     if(pt.anchor!==undefined&&!['top-left','top','top-right','left','center','right','bottom-left','bottom','bottom-right'].includes(pt.anchor))fail();
     for (const k of defs[f.t]) {
-      if (['a','b','c','d','from','v','at','toward'].includes(k) ? !ref(f[k]) : k === 'shape' ? typeof f[k] !== 'string' : k === 'mode' ? !['par','perp'].includes(f[k]) : k === 'sign' ? ![1,-1].includes(f[k]) : k === 'which' ? ![0,1].includes(f[k]) : !finite(f[k])) fail();
+      if (['a','b','c','d','from','v','at','toward'].includes(k) ? !ref(f[k]) : k === 'shape' || k === 'other' ? typeof f[k] !== 'string' : k === 'mode' ? !['par','perp'].includes(f[k]) : k === 'sign' ? ![1,-1].includes(f[k]) : k === 'which' ? ![0,1].includes(f[k]) : !finite(f[k])) fail();
     }
   }
   for (const l of d.lines) {
@@ -103,7 +103,13 @@ export function parseProjectText(text: string): ProjectDocument {
     if(l.kind!==undefined&&l.kind!=='force')fail();
   }
   for (const m of d.marks) {
-    if (!ref(m.a) || !ref(m.b) || !['right','tick','arrow','attachment'].includes(m.kind)) fail();
+    if (!['right','tick','arrow','attachment'].includes(m.kind)) fail();
+    const onCircle = (m.kind === 'tick' || m.kind === 'arrow') && 'circle' in m;
+    if (onCircle) {
+      if (typeof m.circle !== 'string' || !d.shapes.some((s: { id: string }) => s.id === m.circle) || !finite(m.angle) || !Number.isInteger(m.n) || m.n < 1 || m.n > 10) fail();
+      continue;
+    }
+    if (!ref(m.a) || !ref(m.b)) fail();
     if(m.kind==='right'&&!ref(m.at))fail();
     if((m.kind==='tick'||m.kind==='arrow')&&(!Number.isInteger(m.n)||m.n<1||m.n>10))fail();
     if(m.kind==='attachment'&&(!ref(m.at)||!['wall','hinge','particle','block'].includes(m.item)||![1,-1].includes(m.side)||(m.size!==undefined&&(!finite(m.size)||m.size<0.4||m.size>20))))fail();
@@ -129,11 +135,16 @@ export function parseProjectText(text: string): ProjectDocument {
       if ((a || b) && (!a || !b || a.owner !== b.owner)) fail();
     }
     for (const mark of d.marks) {
+      if ((mark.kind === 'tick' || mark.kind === 'arrow') && 'circle' in mark) continue;
       const refs = mark.kind === 'right'||mark.kind==='attachment' ? [mark.at, mark.a, mark.b] : [mark.a, mark.b];
       const spatial = refs.map(r => spatialRef(d, r));
       if (spatial.some(Boolean) && (spatial.some(p => !p) || new Set(spatial.map(p => p?.owner)).size !== 1)) fail();
     }
-    for (const item of [...d.lines, ...d.marks]) if (!w.ref(item.a) || !w.ref(item.b) || ((item.kind === 'right'||item.kind==='attachment') && !w.ref(item.at))) fail();
+    for (const line of d.lines) if (!w.ref(line.a) || !w.ref(line.b)) fail();
+    for (const mark of d.marks) {
+      if ((mark.kind === 'tick' || mark.kind === 'arrow') && 'circle' in mark) continue;
+      if (!w.ref(mark.a) || !w.ref(mark.b) || ((mark.kind === 'right' || mark.kind === 'attachment') && !w.ref(mark.at))) fail();
+    }
   } catch { fail(); }
   return { format: 'nagwa-figure-studio', version: 1, scene: d, settings: o }; 
 }

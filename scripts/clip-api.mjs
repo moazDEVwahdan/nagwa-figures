@@ -1,11 +1,16 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const script = path.join(path.dirname(fileURLToPath(import.meta.url)), 'clip_bg_server.py');
-const tries = process.platform === 'win32'
-  ? [['py', ['-3', script]], ['python', [script]]]
-  : [['python3', [script]], ['python', [script]]];
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const script = path.join(root, 'scripts', 'clip_bg_server.py');
+const venvPython = path.join(root, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+const tries = fs.existsSync(venvPython)
+  ? [[venvPython, [script]]]
+  : process.platform === 'win32'
+    ? [['py', ['-3', script]], ['python', [script]]]
+    : [['python3', [script]], ['python', [script]]];
 
 function run(i) {
   const [cmd, args] = tries[i];

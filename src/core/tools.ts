@@ -2,7 +2,8 @@ import { allPointRefs, spatialDef, spatialRef } from './world';
 import type { Vec3 } from './shapes3d';
 import { sub3, mul3, unit3, length3, foot3, perpendicular3, solidHits, unprojectPlane } from './spatial';
 import { targetScenePos } from './angleSnap';
-import { geometryOf, newFreePathShape, newShape, sitOnPoint, uid } from './scene';
+import { lineCircleTs } from './intersections';
+import { fromUnits, geometryOf, newFreePathShape, newShape, sitOnPoint, toUnits, uid } from './scene';
 import type { ConLine, ConMark, ConPoint, ConstructionPlane, PointDef, Ref, SceneData, ShapeInstance, Vec } from './types';
 import {
   boundaryHits,
@@ -29,6 +30,7 @@ export type Target =
   | { kind: 'point'; ref: Ref }
   /** `via` is set when the click snapped to this line's crossing with another line, or with a circle. */
   | { kind: 'line'; a: Ref; b: Ref; k: number; via?: { a: Ref; b: Ref } | { circle: string; which: 0 | 1 } }
+  | { kind: 'circles'; shape: string; other: string; which: 0 | 1; x: number; y: number }
   | { kind: 'circle'; shape: string; angle: number }
   | { kind: 'free'; shape: string; x: number; y: number }
   | { kind: 'world'; x: number; y: number };
@@ -289,18 +291,47 @@ function run(data: SceneData, f: (b: Builder) => void): ToolResult {
 /* ------------------------------------------------------------------ */
 /* helpers                                                             */
 /* ------------------------------------------------------------------ */
-const P = (t: Target): Ref => (t.kind === 'point' ? t.ref : fail('Pick a point.'));
 const L = (t: Target): { a: Ref; b: Ref; k: number } => (t.kind === 'line' ? t : fail('Pick a side or a line.'));
+function pointFrom(b: Builder, t: Target, label = true, uniqueMsg?: string): Ref {
+  if (t.kind === 'point') return t.ref;
+  if (t.kind === 'circles') return b.addPoint({ t: 'circs', shape: t.shape, other: t.other, which: t.which }, label, uniqueMsg);
+  if (t.kind === 'line' && t.via) {
+    if ('circle' in t.via) return b.addPoint({ t: 'lineCircle', a: t.a, b: t.b, shape: t.via.circle, which: t.via.which }, label, uniqueMsg);
+    return b.addPoint({ t: 'cross', a: t.a, b: t.b, c: t.via.a, d: t.via.b }, label, uniqueMsg);
+  }
+  return fail('Pick a point.');
+}
 function targetRef(b:Builder,t:Target,label=false):Ref{
   if(t.kind==='point')return t.ref;
+  if(t.kind==='circles'||(t.kind==='line'&&t.via))return pointFrom(b,t,true);
   if(t.kind==='line')return b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(t.k)},label);
   if(t.kind==='free')return b.addPoint({t:'local',shape:t.shape,x:t.x,y:t.y},label);
   if(t.kind==='world')return b.addPoint({t:'world',x:t.x,y:t.y},label);
   return fail('Pick a point, line, or empty position.');
 }
+const looseTarget = (t: Target) => t.kind === 'world' || t.kind === 'free';
+
+/** A loose click stays a fixed distance from the point it was measured from, so later moves keep the segment. */
+function anchorLoose(b: Builder, from: Target, to: Target, o: { dashed?: boolean; arrow?: ConLine['arrow']; weight?: number; force?: boolean }) {
+  const origin = targetRef(b, from, false);
+  const A = b.pos(origin);
+  const B = targetScenePos(b.data, to) ?? fail('Could not read that location.');
+  const dist = Math.hypot(B.x - A.x, B.y - A.y);
+  const angle = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
+  if (!(dist > 1e-6)) fail('The two positions are the same point.');
+  const end = b.addPoint({ t: 'offset', from: origin, angle, dist, plane: 'xy' }, false);
+  b.addLine(origin, end, o);
+}
+
+function connectEnds(b: Builder, t1: Target, t2: Target, o: { dashed?: boolean; arrow?: ConLine['arrow']; weight?: number; force?: boolean }) {
+  if (looseTarget(t2) && pickAttached(b.data, t1)) return anchorLoose(b, t1, t2, o);
+  if (looseTarget(t1) && pickAttached(b.data, t2)) return anchorLoose(b, t2, t1, o);
+  b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), o);
+}
+
 function pickAttached(data: SceneData, t: Target): boolean {
   if (t.kind === 'world') return false;
-  if (t.kind === 'free' || t.kind === 'circle') return true;
+  if (t.kind === 'free' || t.kind === 'circle' || t.kind === 'circles') return true;
   if (t.kind === 'point') return !!ownerOfRef(data, t.ref);
   if (t.kind === 'line') return !!(ownerOfRef(data, t.a) || ownerOfRef(data, t.b));
   return false;
@@ -319,10 +350,10 @@ function support(b:Builder,t:Target):{a:Ref;b:Ref;at:Ref;shape:ShapeInstance;k:n
     const shape=owner?b.data.shapes.find(s=>s.id===owner):undefined;
     if(!shape)return fail('Pick a side of a mechanics shape.');
     const k=Math.max(0,Math.min(1,t.k));
-    const at=k<0.05?t.a:k>0.95?t.b:b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(k)},false);
+    const at=t.via?pointFrom(b,t,false):k<0.05?t.a:k>0.95?t.b:b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(k)},false);
     return {a:t.a,b:t.b,at,shape,k};
   }
-  const at=P(t);
+  const at=pointFrom(b,t);
   const ownerId='s' in at ? at.s : b.owner(at);
   if(!ownerId)return fail('Pick a side or a point of the mechanics shape.');
   const shape=shapeById(b,ownerId),n=geometryOf(shape).points.length;
@@ -415,7 +446,7 @@ function spatialDirectionHit(b:Builder,from:Ref,a:Ref,c:Ref,mode:'par'|'perp',o:
     const far=length3(sub3(A!.position,p.position))>length3(sub3(B!.position,p.position))?a:c;
     b.addMark({id:uid(),kind:'right',at:from,a:hit,b:far});
   }else{
-    const base=b.data.marks.find(m=>m.kind==='arrow'&&sameLine(b,m.a,m.b,a,c));
+    const base=b.data.marks.find(m=>m.kind==='arrow'&&'a' in m&&sameLine(b,m.a,m.b,a,c));
     const used=b.data.marks.filter(m=>m.kind==='arrow').map(m=>(m as {n:number}).n);
     const n=base?(base as {n:number}).n:Math.min(3,(used.length?Math.max(...used):0)+1);
     if(!base)b.addMark({id:uid(),kind:'arrow',a,b:c,n});
@@ -439,10 +470,11 @@ function chooseSign(b: Builder, shape: string, from: Vec, d: Vec): 1 | -1 | null
 /* Tools                                                               */
 /* ------------------------------------------------------------------ */
 function addCrossing(b: Builder, t: Target): boolean {
-  if (t.kind !== 'line' || !t.via) return false;
-  if ('circle' in t.via) b.addPoint({ t: 'lineCircle', a: t.a, b: t.b, shape: t.via.circle, which: t.via.which }, true, 'A point already exists there');
-  else b.addPoint({ t: 'cross', a: t.a, b: t.b, c: t.via.a, d: t.via.b }, true, 'A point already exists there');
-  return true;
+  if (t.kind === 'circles' || (t.kind === 'line' && t.via)) {
+    pointFrom(b, t, true, 'A point already exists there');
+    return true;
+  }
+  return false;
 }
 export const TOOLS: ToolDef[] = [
   {
@@ -526,7 +558,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click the point to measure from', 'Click the new location (Shift snaps to 0° / 45° / 90° …)'],
     run: (d, picks, o) =>
       run(d, (b) => {
-        const from = P(picks[0]);
+        const from = pointFrom(b, picks[0]);
         let angle = o.angle, dist = o.dist;
         if (picks[1]) {
           const A = b.pos(from);
@@ -559,7 +591,7 @@ export const TOOLS: ToolDef[] = [
         b.shapes.push(newFreePathShape([a, c], { dashed: o.dashed }));
         return;
       }
-      b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), { dashed: o.dashed, arrow: o.arrow });
+      connectEnds(b, t1, t2, { dashed: o.dashed, arrow: o.arrow });
     }),
   },
   {
@@ -569,7 +601,7 @@ export const TOOLS: ToolDef[] = [
     tip:'Draw a quarter, half, or three-quarter circle between two points.',
     steps:['point','point'],
     prompts:['Click the first endpoint','Click the second endpoint'],
-    run:(d,[a,b],o)=>run(d,x=>x.addArc(P(a),P(b),o.arcFraction,o.arcSide,o.dashed)),
+    run:(d,[a,b],o)=>run(d,x=>x.addArc(pointFrom(x,a),pointFrom(x,b),o.arcFraction,o.arcSide,o.dashed)),
   },
   {
     id:'force-line',
@@ -579,8 +611,7 @@ export const TOOLS: ToolDef[] = [
     steps:['pointOrCanvas','pointOrCanvas'],
     prompts:['Click the force start point','Click the end (Shift snaps to 0° / 45° / 90° …)'],
     run:(d,[from,to],o)=>run(d,b=>{
-      const a=targetRef(b,from,false),end=targetRef(b,to,false);
-      b.addLine(a,end,{dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
+      connectEnds(b, from, to, {dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
     }),
   },
   {
@@ -591,8 +622,7 @@ export const TOOLS: ToolDef[] = [
     steps:['pointOrCanvas','pointOrCanvas'],
     prompts:['Click the force start','Click the force end (Shift snaps to 0° / 45° / 90° …)'],
     run:(d,[from,to],o)=>run(d,b=>{
-      const a=targetRef(b,from,false),end=targetRef(b,to,false);
-      b.addLine(a,end,{dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
+      connectEnds(b, from, to, {dashed:o.dashed,arrow:forceArrow(from,to,d,o.arrow),weight:o.lineWeight,force:true});
     }),
   },
   {
@@ -671,7 +701,7 @@ export const TOOLS: ToolDef[] = [
     tip: 'Drop a perpendicular from a point onto a side or line. If the foot falls outside the side, it goes on the extension (dashed).',
     steps: ['point', 'line'],
     prompts: ['Click the point to drop the perpendicular from', 'Click the side or line it should be perpendicular to'],
-    run: (d, [t1, t2], o) => run(d, (b) => perpFrom(b, P(t1), L(t2).a, L(t2).b, o.requireOn)),
+      run: (d, [t1, t2], o) => run(d, (b) => perpFrom(b, pointFrom(b, t1), L(t2).a, L(t2).b, o.requireOn)),
   },
   {
     id: 'perp-at',
@@ -682,7 +712,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click the point on the side', 'Click the side the perpendicular is to'],
     run: (d, [t1, t2], o) =>
       run(d, (b) => {
-        const from = P(t1);
+        const from = pointFrom(b, t1);
         const l = L(t2);
         if(spatialDirectionHit(b,from,l.a,l.b,'perp',o))return;
         const Pp = b.pos(from);
@@ -709,7 +739,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click a vertex of the triangle'],
     run: (d, [t], o) =>
       run(d, (b) => {
-        const v = P(t);
+        const v = pointFrom(b, t);
         const { a, c } = trianglePair(b, v, o.face);
         perpFrom(b, v, a, c, o.requireOn);
       }),
@@ -723,7 +753,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click a vertex of the triangle'],
     run: (d, [t], o) =>
       run(d, (b) => {
-        const v = P(t);
+        const v = pointFrom(b, t);
         const { a, c } = trianglePair(b, v, o.face);
         const m = b.addPoint({ t: 'ratio', a, b: c, k: 0.5 }, true);
         b.addLine(v, m);
@@ -740,7 +770,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click the vertex whose angle you want to bisect'],
     run: (d, [t], o) =>
       run(d, (b) => {
-        const v = P(t);
+        const v = pointFrom(b, t);
         if (!('s' in v)) fail('Pick a vertex of a polygon.');
         const vv = v as { s: string; i: number };
         const face=faceAt(b,vv,o.face),i=face.indexOf(vv.i),n=face.length;
@@ -760,7 +790,7 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click the point the parallel passes through', 'Click the side it must be parallel to'],
     run: (d, [t1, t2], o) =>
       run(d, (b) => {
-        const from = P(t1);
+        const from = pointFrom(b, t1);
         const l = L(t2);
         if(spatialDirectionHit(b,from,l.a,l.b,'par',o))return;
         const Pp = b.pos(from);
@@ -848,11 +878,15 @@ export const TOOLS: ToolDef[] = [
     id: 'mark',
     label: 'Ticks / parallel arrows',
     group: 'Marks',
-    tip: 'Click a side to mark its midpoint. Hold Shift to mark only the clicked piece when a side is split by points. Click the same mark again to remove it.',
-    steps: ['line'],
-    prompts: ['Click the side to mark (Shift = this piece only)'],
+    tip: 'Click a side to mark it. On a circle, the mark sits where you click; hold Shift to mark the arc between the line cuts. Click the same mark again to remove it.',
+    steps: ['lineOrCircle'],
+    prompts: ['Click a side, or a circle (Shift marks the arc between the cuts)'],
     run: (d, [t], o) =>
       run(d, (b) => {
+        if (t.kind === 'circle') {
+          markCircle(b, t.shape, t.angle, o.shift, o.markKind, o.markN);
+          return;
+        }
         const l = L(t);
         const full = enclosingSide(b, l.a, l.b);
         const pair = o.shift ? fragmentOnSide(b, full, l) : full;
@@ -868,6 +902,86 @@ export const TOOLS: ToolDef[] = [
       }),
   },
 ];
+
+const wrap360 = (d: number) => ((d % 360) + 360) % 360;
+const angGap = (a: number, b: number) => {
+  const d = Math.abs(wrap360(a) - wrap360(b));
+  return Math.min(d, 360 - d);
+};
+
+/** Local angles where a straight line meets this circle, including ends that already sit on it. */
+function circleCutAngles(data: SceneData, shape: ShapeInstance): number[] {
+  const geo = geometryOf(shape);
+  if (!geo.circle) return [];
+  const c = { x: geo.circle.cx ?? 0, y: geo.circle.cy ?? 0 };
+  const r = geo.circle.r;
+  const tol = Math.max(r * 0.04, 1e-4);
+  const w = buildWorld(data);
+  const angles: number[] = [];
+  const push = (p: Vec) => {
+    if (Math.abs(Math.hypot(p.x - c.x, p.y - c.y) - r) > tol) return;
+    angles.push((Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI);
+  };
+  const consider = (sa: Vec, sb: Vec) => {
+    const a = fromUnits(shape, sa), b = fromUnits(shape, sb);
+    for (const t of lineCircleTs(a, b, c, r)) {
+      if (t < -0.02 || t > 1.02) continue;
+      push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+    push(a);
+    push(b);
+  };
+  for (const line of data.lines) {
+    if (line.curve) continue;
+    const a = w.ref(line.a), b = w.ref(line.b);
+    if (a && b) consider(a, b);
+  }
+  for (const s of data.shapes) {
+    if (s.id === shape.id || s.axes || s.symbol || s.clip || s.caption) continue;
+    const g = geometryOf(s);
+    if (g.circle && g.points.length < 2) continue;
+    const pts = g.points.map((p) => toUnits(s, p));
+    const last = g.open || pts.length < 3 ? pts.length - 1 : pts.length;
+    for (let i = 0; i < last; i++) consider(pts[i], pts[(i + 1) % pts.length]);
+  }
+  return angles;
+}
+
+/** Middle of the arc between two neighbouring cuts that contains `click`. */
+function arcMidAngle(cuts: number[], click: number): number | null {
+  const uniq: number[] = [];
+  for (const raw of cuts) {
+    const a = wrap360(raw);
+    if (!uniq.some((u) => angGap(u, a) < 1.5)) uniq.push(a);
+  }
+  if (uniq.length < 2) return null;
+  uniq.sort((p, q) => p - q);
+  const c = wrap360(click);
+  for (let i = 0; i < uniq.length; i++) {
+    const start = uniq[i];
+    const end = uniq[(i + 1) % uniq.length];
+    const span = (end - start + 360) % 360 || 360;
+    if ((c - start + 360) % 360 <= span + 1e-4) return wrap360(start + span / 2);
+  }
+  return null;
+}
+
+function markCircle(b: Builder, shapeId: string, click: number, shift: boolean, kind: 'tick' | 'arrow', n: number) {
+  const shape = b.data.shapes.find((s) => s.id === shapeId) ?? fail('Click on the circle.');
+  if (!geometryOf(shape).circle) fail('Click on the circle.');
+  const mid = shift ? arcMidAngle(circleCutAngles(b.data, shape), click) : null;
+  if (shift && mid === null) b.infos.push('No line cuts this circle, so the mark sits where you clicked.');
+  const angle = mid ?? click;
+  const old = b.data.marks.find((m) => m.kind === kind && 'circle' in m && m.circle === shapeId && angGap(m.angle, angle) < 6);
+  if (old && 'n' in old) {
+    b.removeMarks.push(old.id);
+    if (old.n === n) {
+      b.infos.push('Mark removed.');
+      return;
+    }
+  }
+  b.addMark({ id: uid(), kind, circle: shapeId, angle, n });
+}
 
 function onSeg(p: Vec, a: Vec, b: Vec, tol: number): number | null {
   const ab = vsub(b, a), l2 = vdot(ab, ab);
@@ -934,41 +1048,42 @@ function sameLine(b: Builder, a1: Ref, b1: Ref, a2: Ref, b2: Ref): boolean {
   return (eq(A1, A2) && eq(B1, B2)) || (eq(A1, B2) && eq(B1, A2));
 }
 
+const isCrossing = (t: Target) => t.kind === 'circles' || (t.kind === 'line' && !!t.via);
 export function stepAccepts(step: StepKind, t: Target): boolean {
   switch (step) {
     case 'point':
-      return t.kind === 'point';
+      return t.kind === 'point' || isCrossing(t);
     case 'line':
       return t.kind === 'line';
     case 'circle':
       return t.kind === 'circle';
     case 'lineOrCircle':
-      return t.kind === 'line' || t.kind === 'circle';
+      return t.kind === 'line' || t.kind === 'circle' || isCrossing(t);
     case 'lineOrPoint':
-      return t.kind==='line'||t.kind==='point';
+      return t.kind==='line'||t.kind==='point'||isCrossing(t);
     case 'pointOrCanvas':
-      return t.kind==='point'||t.kind==='line'||t.kind==='free'||t.kind==='world';
+      return t.kind==='point'||t.kind==='line'||t.kind==='free'||t.kind==='world'||t.kind==='circles';
     case 'canvas':
-      return t.kind === 'free' || t.kind === 'world' || (t.kind === 'line' && !!t.via);
+      return t.kind === 'free' || t.kind === 'world' || isCrossing(t);
   }
 }
 
 export function stepHint(step: StepKind): string {
   switch (step) {
     case 'point':
-      return 'Click a point (a vertex or a labelled point).';
+      return 'Click a point, or a highlighted intersection.';
     case 'line':
       return 'Click a side or a drawn line.';
     case 'circle':
       return 'Click on the circle.';
     case 'lineOrCircle':
-      return 'Click on a side or on the circle.';
+      return 'Click on a side, a circle, or a highlighted intersection.';
     case 'lineOrPoint':
       return 'Click a point or a position on a line.';
     case 'pointOrCanvas':
-      return 'Click a point, a highlighted snap, or an empty spot.';
+      return 'Click a point, a highlighted intersection, or an empty spot.';
     case 'canvas':
-      return 'Click on an empty spot of the figure.';
+      return 'Click a highlighted intersection, or an empty spot of the figure.';
   }
 }
 

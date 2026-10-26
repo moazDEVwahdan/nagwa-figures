@@ -36,7 +36,7 @@ export function targetScenePos(data: SceneData, t: Target): Vec | null {
     if (!a || !b) return null;
     return { x: a.x + (b.x - a.x) * t.k, y: a.y + (b.y - a.y) * t.k };
   }
-  if (t.kind === 'world') return { x: t.x, y: t.y };
+  if (t.kind === 'world' || t.kind === 'circles') return { x: t.x, y: t.y };
   if (t.kind === 'free') {
     const s = data.shapes.find(x => x.id === t.shape);
     return s ? toUnits(s, { x: t.x, y: t.y }) : null;

@@ -2,10 +2,11 @@ import { validateAxes } from './axes';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeOnTop, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
 import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
-import { fitScene, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
+import { scaleInk } from './imageFrames';
+import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
 
 type Snapshot = SceneData;
 
@@ -61,6 +62,8 @@ interface Store extends SceneData {
   removeShape: (id: string) => void;
   duplicateShape: (id: string) => void;
   select: (id: string | null) => void;
+  /** Move a layer forward (+1, drawn later) or backward (-1). */
+  reorderShape: (id: string, dir: 1 | -1) => void;
   /** discrete edit: pushes history, optionally re-fits the view */
   patchShape: (id: string, patch: Partial<ShapeInstance>, opts?: { fit?: boolean }) => void;
   /** begin a drag: push one history entry */
@@ -156,13 +159,13 @@ export const useStore = create<Store>((set, get) => {
     let shapes = d.shapes;
     if (res.showCentre) shapes = shapes.map((s) => (s.id === res.showCentre ? { ...s, center: { ...s.center, show: true } } : s));
     const added = res.shapes ?? [];
-    const next = fitScene({
+    const next = {
       ...d,
       shapes: [...shapes, ...added],
       points: [...d.points, ...res.points],
       lines: [...d.lines, ...res.lines],
       marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
-    });
+    };
     set({
       ...next,
       selectedId: added[added.length - 1]?.id ?? get().selectedId,
@@ -234,7 +237,7 @@ export const useStore = create<Store>((set, get) => {
     addShape: (defId) => {
       push();
       const d = data();
-      const fresh = placeNextTo(d.shapes, newShape(defId));
+      const fresh = placeOnTop(d.shapes, newShape(defId));
       if (!d.shapes.length) {
         const next = fitScene({ ...d, shapes: [fresh] });
         set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
@@ -242,7 +245,7 @@ export const useStore = create<Store>((set, get) => {
     },
     addSymbol: (symbol) => {
       push();
-      const d=data(),fresh=placeNextTo(d.shapes,newSymbolShape(symbol));
+      const d=data(),fresh=placeOnTop(d.shapes,newSymbolShape(symbol));
       if (!d.shapes.length) {
         const next=fitScene({...d,shapes:[fresh]});
         set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
@@ -252,12 +255,12 @@ export const useStore = create<Store>((set, get) => {
       const d=data();
       if(!d.shapes.some(shape=>shape.symbol?.libraryId===libraryId))return;
       push();
-      const next=fitScene({...d,shapes:d.shapes.map(shape=>shape.symbol?.libraryId===libraryId?{...shape,symbol:structuredClone(symbol)}:shape)});
+      const next={...d,shapes:d.shapes.map(shape=>shape.symbol?.libraryId===libraryId?{...shape,symbol:structuredClone(symbol)}:shape)};
       set({...next,tool:null,axesTool:null,picks:[]});
     },
     addClip: (clip) => {
       push();
-      const d=data(),fresh=placeNextTo(d.shapes,newClipShape(clip));
+      const d=data(),fresh=placeOnTop(d.shapes,newClipShape(clip));
       if (!d.shapes.length) {
         const next=fitScene({...d,shapes:[fresh]});
         set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
@@ -267,7 +270,7 @@ export const useStore = create<Store>((set, get) => {
       const ar=caption.ar.slice(0,4000),en=caption.en.slice(0,4000);
       if(!ar.trim()&&!en.trim()){set({notice:notice('error','Write Arabic or English text first.')});return;}
       push();
-      const d=data(),fresh=placeNextTo(d.shapes,newCaptionShape({ar,en}));
+      const d=data(),fresh=placeOnTop(d.shapes,newCaptionShape({ar,en}));
       if(!d.shapes.length){
         const next=fitScene({...d,shapes:[fresh]});
         set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
@@ -277,13 +280,13 @@ export const useStore = create<Store>((set, get) => {
       const d=data();
       if(!d.shapes.some(shape=>shape.clip?.libraryId===libraryId))return;
       push();
-      const next=fitScene({...d,shapes:d.shapes.map(shape=>shape.clip?.libraryId===libraryId?{...shape,clip:structuredClone(clip)}:shape)});
+      const next={...d,shapes:d.shapes.map(shape=>shape.clip?.libraryId===libraryId?{...shape,clip:structuredClone(clip)}:shape)};
       set({...next,tool:null,axesTool:null,picks:[]});
     },
     removeShape: (id) => {
       push();
       const d = data();
-      const next = fitScene(pruneUnresolved({ ...d, shapes: d.shapes.filter((s) => s.id !== id) }));
+      const next = pruneUnresolved({ ...d, shapes: d.shapes.filter((s) => s.id !== id) });
       set({ ...next, selectedId: get().selectedId === id ? null : get().selectedId, axesTool:get().axesTool?.shape===id?null:get().axesTool, picks: [] });
     },
     duplicateShape: (id) => {
@@ -292,10 +295,20 @@ export const useStore = create<Store>((set, get) => {
       if (!src) return;
       push();
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
-      const placed = placeNextTo(d.shapes, copy);
+      const placed = placeOnTop(d.shapes, copy);
       set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool:null, tool:null, picks:[] });
     },
     select: (id) => set({ selectedId: id, axesTool:get().axesTool?.shape===id?get().axesTool:null }),
+    reorderShape: (id, dir) => {
+      const shapes = [...get().shapes];
+      const i = shapes.findIndex((s) => s.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= shapes.length) return;
+      push();
+      const [item] = shapes.splice(i, 1);
+      shapes.splice(j, 0, item);
+      set({ shapes });
+    },
     patchShape: (id, patch, opts) => {
       const candidate=get().shapes.find(s=>s.id===id);if(candidate?.axes)validateAxes({...candidate,...patch});
       push();
@@ -303,20 +316,26 @@ export const useStore = create<Store>((set, get) => {
       const old = d.shapes.find(s => s.id === id);
       const topologyChanged = (!!old?.solid || !!old?.path) && patch.params?.n !== undefined && patch.params.n !== old.params.n;
       const shapes = d.shapes.map((s) => (s.id === id ? syncArrays(mergeShapePatch(s, { ...patch, ...(topologyChanged ? { sides: [], nudge: {}, nudgeByLang: undefined } : {}) })) : s));
-      let next: SceneData = { ...d, shapes };
+      let next: SceneData = { ...d, shapes, points: followShape(d, id, old, patch) };
       if (topologyChanged) {
         next = pruneUnresolved({ ...next,
           points: d.points.filter(p => ownerOfDef(d, p.def) !== id),
           lines: d.lines.filter(l => ownerOfRef(d, l.a) !== id && ownerOfRef(d, l.b) !== id),
-          marks: d.marks.filter(m => ownerOfRef(d, m.a) !== id && ownerOfRef(d, m.b) !== id),
+          marks: d.marks.filter(m => ('circle' in m ? m.circle !== id : ownerOfRef(d, m.a) !== id && ownerOfRef(d, m.b) !== id)),
         });
       } else next = pruneUnresolved(next);
-      if (opts?.fit) next = fitScene(next);
       set(next);
       if (topologyChanged) get().notify('info', 'Base sides changed: dependent constructions and edge labels were reset. Ctrl+Z restores them.');
     },
     beginDrag: () => push(),
-    dragShape: (id, patch) => set({ shapes: get().shapes.map((s) => (s.id === id ? mergeShapePatch(s, patch) : s)) }),
+    dragShape: (id, patch) => {
+      const d = data();
+      const old = d.shapes.find((s) => s.id === id);
+      set({
+        shapes: d.shapes.map((s) => (s.id === id ? mergeShapePatch(s, patch) : s)),
+        points: followShape(d, id, old, patch),
+      });
+    },
     ensureLocalPoint: (shapeId, x, y) => {
       const d = data();
       const hit = d.points.find(p => p.def.t === 'local' && p.def.shape === shapeId && Math.hypot(p.def.x - x, p.def.y - y) < 1e-3);
@@ -329,7 +348,9 @@ export const useStore = create<Store>((set, get) => {
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {
       push();
-      set(fitScene({ ...data(), canvas }));
+      const prev = data();
+      const style = scaleInk(prev.style, Math.min(prev.canvas.w, prev.canvas.h), Math.min(canvas.w, canvas.h));
+      set(fitScene({ ...prev, canvas, style }));
     },
     setStyle: (patch) => {
       push();
@@ -410,7 +431,7 @@ export const useStore = create<Store>((set, get) => {
         set({ notice: notice('error', stepHint(step)) });
         return;
       }
-      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : target.kind === 'world' ? [] : [target.shape];
+      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : target.kind === 'world' ? [] : target.kind === 'circles' ? [target.shape, target.other] : [target.shape];
       const allOwners = [...st.picks, t].flatMap(owners).filter((id): id is string => !!id);
       if(allOwners.some(id=>st.shapes.find(s=>s.id===id)?.axes)){get().notify('error','Use the axes tools in the right panel.');return;}
       const hasSolid = allOwners.some(id => st.shapes.find(s => s.id === id)?.solid);

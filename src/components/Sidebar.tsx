@@ -5,6 +5,7 @@ import { SymbolsPanel } from './SymbolsPanel';
 import { ClipsPanel } from './ClipsPanel';
 import { TextsPanel } from './TextsPanel';
 import { ANCHOR_KEYS, canHaveAnchors } from '../core/anchors';
+import { frameSize, IMAGE_FRAMES, inferFrame, limitText, type ImageFrame, type ImageUse } from '../core/imageFrames';
 import { geometryOf } from '../core/scene';
 import { SHAPE_DEFS } from '../core/shapes2d';
 import { useClipStore } from '../core/clips';
@@ -16,13 +17,6 @@ import { ShapeIcon } from './ShapeIcon';
 import { Tooltip } from './Tooltip';
 
 const SHAPE_FAMILIES = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids', 'Axes', 'Lines', 'Mechanics'] as const;
-
-const ASPECTS: { label: string; w: number; h: number }[] = [
-  { label: '3:4', w: 900, h: 1200 },
-  { label: '4:3', w: 1200, h: 900 },
-  { label: '1:1', w: 1000, h: 1000 },
-  { label: '16:9', w: 1280, h: 720 },
-];
 
 function Section({ title, children, open: o = true, count, tip }: { title: string; children: React.ReactNode; open?: boolean; count?: number; tip?: string }) {
   const [open, setOpen] = useState(o);
@@ -138,7 +132,7 @@ function ToolOptions({ group }: { group: ToolGroup }) {
         </>
       )}
       {tool === 'mark' && (
-        <Tooltip tip="Without Shift the mark sits on the whole side. Hold Shift to mark only the clicked piece.">
+        <Tooltip tip="On a side, the mark sits on the whole side; Shift marks only the clicked piece. On a circle, the mark sits where you click; Shift marks the arc between the line cuts.">
           <div>
           <div className="chips">
             <button className={`chip sm ${o.markKind === 'tick' ? 'on' : ''}`} onClick={() => set({ markKind: 'tick' })}>Equal ticks</button>
@@ -184,13 +178,14 @@ function toolsFor(shape: ShapeInstance): string[] {
   const points = ['side-point', 'free-point', 'rel-point'];
   const lines = ['segment', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
   if (!def || def.kind === 'axes' || def.kind === 'symbol' || def.kind === 'caption') return [];
-  if (def.kind === 'clip') return ['side-point', 'free-point', 'segment', 'arc'];
+  if (def.kind === 'clip') return ['side-point', 'free-point', 'segment', 'arc', 'mark'];
   const mechExtras=['force-line',...(['mech-ground'].includes(shape.defId)?['attach-wall','attach-particle','attach-block']:[]),...(['mech-rod'].includes(shape.defId)?['attach-hinge','attach-particle','attach-block']:[]),...(['mech-wedge'].includes(shape.defId)?['attach-particle','attach-block']:[])];
   if(def.kind==='mechanics'){
     const geo=geometryOf(shape);
-    return [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
+    const list = [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
+    return list.includes('mark') ? list : [...list, 'mark'];
   }
-  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line'];
+  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark'];
   const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line'];
   if (def.kind === 'triangle') return [...withSides, 'altitude', 'median'];
   if (def.kind === 'solid') {
@@ -219,13 +214,29 @@ export function Sidebar() {
   useEffect(()=>{if(tool&&!GLOBAL_TOOLS.includes(tool)&&!allowedKey.split(',').includes(tool))setTool(null);},[tool,allowedKey,setTool]);
   const [cw, setCw] = useState<string | null>(null);
   const [ch, setCh] = useState<string | null>(null);
+  const [imageUse, setImageUse] = useState<ImageUse>('question');
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [pane, setPane] = useState<'setup' | 'shapes' | 'tools'>(selected ? 'tools' : 'shapes');
   useEffect(() => { if (tool) setPane('tools'); }, [tool]);
+  const byPick = IMAGE_FRAMES.find((f) => f.id === pickedId) ?? null;
+  const inferred = inferFrame(canvas.w, canvas.h);
+  const pickStillFits = !!byPick && (byPick.free === 'both' ? canvas.w === canvas.h && canvas.w <= Math.min(byPick.maxW ?? 4000, byPick.maxH ?? 4000) : byPick.free === 'w' ? canvas.h === byPick.h : canvas.w === byPick.w);
+  const picked: ImageFrame | null = inferred ?? (pickStillFits ? byPick : null);
 
   const applySize = () => {
     const w = Math.round(Number(cw ?? canvas.w));
     const h = Math.round(Number(ch ?? canvas.h));
-    if (w >= 200 && w <= 4000 && h >= 200 && h <= 4000) setCanvas({ w, h });
+    if (!Number.isFinite(w) || !Number.isFinite(h)) { setCw(null); setCh(null); return; }
+    const frame = picked;
+    let next = { w, h };
+    if (frame?.free === 'both') {
+      const edited = w !== canvas.w ? w : h !== canvas.h ? h : w;
+      next = frameSize(frame, edited, edited);
+    } else if (frame) next = frameSize(frame, w, h);
+    else if (w === h) { const side = Math.min(360, Math.max(200, w)); next = { w: side, h: side }; }
+    else if (h > w) next = { w: Math.min(4000, Math.max(200, w)), h: Math.min(360, Math.max(200, h)) };
+    else next = { w: Math.min(560, Math.max(200, w)), h: Math.min(4000, Math.max(200, h)) };
+    if (next.w !== canvas.w || next.h !== canvas.h) setCanvas(next);
     setCw(null);
     setCh(null);
   };
@@ -268,25 +279,34 @@ export function Sidebar() {
     </div>
   );
 
+  const frames = IMAGE_FRAMES.filter((f) => f.use === imageUse);
+  const lockW = picked?.free === 'h';
+  const lockH = picked?.free === 'w';
+  const chooseFrame = (f: ImageFrame) => { setPickedId(f.id); setImageUse(f.use); setCanvas({ w: f.w, h: f.h }); };
   const canvasBlock = (
     <>
-      <div className="chips">
-        {ASPECTS.map((a) => (
-          <Tooltip key={a.label} tip={`${a.w} × ${a.h} px`} side="bottom">
-            <button className={`chip ${canvas.w === a.w && canvas.h === a.h ? 'on' : ''}`} onClick={() => setCanvas({ w: a.w, h: a.h })}>
-              {a.label}
+      <div className="chips" role="group" aria-label="Image use">
+        <button type="button" className={`chip ${imageUse === 'question' ? 'on' : ''}`} aria-pressed={imageUse === 'question'} onClick={() => setImageUse('question')}>Question</button>
+        <button type="button" className={`chip ${imageUse === 'mcq' ? 'on' : ''}`} aria-pressed={imageUse === 'mcq'} onClick={() => setImageUse('mcq')}>MCQ choice</button>
+      </div>
+      <div className="chips canvas-orients">
+        {frames.map((f) => (
+          <Tooltip key={f.id} tip={`${f.w} × ${f.h} px`} side="bottom">
+            <button type="button" className={`chip ${picked?.id === f.id ? 'on' : ''}`} aria-pressed={picked?.id === f.id} onClick={() => chooseFrame(f)}>
+              {f.label}
             </button>
           </Tooltip>
         ))}
       </div>
+      <p className="muted small canvas-limit">{limitText(picked && picked.use === imageUse ? picked : null)}</p>
       <div className="row2">
         <label>
           <span>W <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas width in pixels" value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas width in pixels" disabled={lockW} value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
         <label>
           <span>H <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas height in pixels" value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas height in pixels" disabled={lockH} value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
       </div>
     </>
@@ -295,7 +315,7 @@ export function Sidebar() {
     <>
       <label className="slider">
         <span>Line weight <b>{style.stroke.toFixed(1)}</b></span>
-        <input type="range" min={1.5} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
+        <input type="range" min={0.3} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
       </label>
       <label className="slider">
         <span>Label size <b>{Math.round(style.fontSize/38*100)}%</b></span>

@@ -1,5 +1,5 @@
 import { boundsUnits, geometryOf, toUnits, unionBounds } from './scene';
-import { lineCircleAt } from './intersections';
+import { circleCircle, lineCircleAt } from './intersections';
 import type { ConPoint, PointDef, Ref, SceneData, ShapeInstance, Vec } from './types';
 import { projector, solidSettings } from './shapes3d';
 import { add3, sub3, mul3, unit3, length3, foot3, direction3, perpendicular3, solidHits, circularPoint } from './spatial';
@@ -141,6 +141,12 @@ export function resolveDef(world: World, def: PointDef): Vec | null {
       if (!a || !b || !s || !geo?.circle || (def.which !== 0 && def.which !== 1)) return null;
       return lineCircleAt(a, b, toUnits(s, { x: geo.circle.cx ?? 0, y: geo.circle.cy ?? 0 }), geo.circle.r * s.scale, def.which);
     }
+    case 'circs': {
+      const a = shapeOf(data, def.shape), b = shapeOf(data, def.other);
+      const ca = a ? shapeCircle(a) : null, cb = b ? shapeCircle(b) : null;
+      if (!ca || !cb || (def.which !== 0 && def.which !== 1)) return null;
+      return circleCircle(ca.c, ca.r, cb.c, cb.r)[def.which] ?? null;
+    }
     case 'perpAt': {
       const at = ref(def.at);
       const to = ref(def.toward);
@@ -157,6 +163,13 @@ export function resolveDef(world: World, def: PointDef): Vec | null {
       return toUnits(s, { x: (geo.circle.cx ?? 0) + r * Math.cos(a), y: (geo.circle.cy ?? 0) + r * Math.sin(a) });
     }
   }
+}
+
+/** Circle in scene units, using the same radius as line–circle intersections. */
+export function shapeCircle(s: ShapeInstance): { c: Vec; r: number } | null {
+  const geo = geometryOf(s);
+  if (!geo.circle || !(geo.circle.r > 0)) return null;
+  return { c: toUnits(s, { x: geo.circle.cx ?? 0, y: geo.circle.cy ?? 0 }), r: geo.circle.r * s.scale };
 }
 
 export function sceneSize(data: SceneData): number {
@@ -200,7 +213,11 @@ export function pruneUnresolved(data: SceneData): SceneData {
     const points = cur.points.filter((p) => w.pt.get(p.id));
     const ok = (r: Ref) => (w.ref(r) ? true : false);
     const lines = cur.lines.filter((l) => ok(l.a) && ok(l.b) && !(l.via??[]).some(r=>!ok(r)));
-    const marks = cur.marks.filter((m) => ((m.kind === 'right'||m.kind==='attachment') ? ok(m.at) && ok(m.a) && ok(m.b) : ok(m.a) && ok(m.b)));
+    const marks = cur.marks.filter((m) => {
+      if ('circle' in m) return cur.shapes.some((s) => s.id === m.circle);
+      if (m.kind === 'right' || m.kind === 'attachment') return ok(m.at) && ok(m.a) && ok(m.b);
+      return ok(m.a) && ok(m.b);
+    });
     const same = points.length === cur.points.length && lines.length === cur.lines.length && marks.length === cur.marks.length;
     cur = { ...cur, points, lines, marks };
     if (same) break;
@@ -216,6 +233,73 @@ export function ownerOfRef(data: SceneData, r: Ref, depth = 0): string | undefin
   const p = data.points.find((q) => q.id === r.p);
   return p ? ownerOfDef(data, p.def, depth + 1) : undefined;
 }
+/**
+ * Construction points store some lengths in scene units (`offset`, `perpAt`).
+ * A uniform change of the owning shape's scale has to multiply those lengths
+ * by the same factor, or the external pieces stay put while the shape grows
+ * and the figure stops being similar.
+ */
+export function scaleOwnedDistances(data: SceneData, shapeId: string, k: number): ConPoint[] {
+  if (!Number.isFinite(k) || Math.abs(k - 1) < 1e-12) return data.points;
+  return data.points.map((p) => {
+    if (ownerOfDef(data, p.def) !== shapeId) return p;
+    if (p.def.t !== 'offset' && p.def.t !== 'perpAt') return p;
+    return { ...p, def: { ...p.def, dist: p.def.dist * k } };
+  });
+}
+
+/** Scene-frame angles on an owned construction rotate with the shape, so the group stays one piece. */
+export function rotateOwnedAngles(data: SceneData, shapeId: string, delta: number): ConPoint[] {
+  if (!Number.isFinite(delta) || Math.abs(delta) < 1e-9) return data.points;
+  return data.points.map((p) => {
+    if (ownerOfDef(data, p.def) !== shapeId) return p;
+    if (p.def.t !== 'offset' && p.def.t !== 'rayHit') return p;
+    return { ...p, def: { ...p.def, angle: p.def.angle + delta } };
+  });
+}
+
+/** Points that travel with a shape when its scale or rotation changes. */
+export function followShape(data: SceneData, shapeId: string, prev: { scale: number; rotation: number } | undefined, patch: { scale?: number; rotation?: number }): ConPoint[] {
+  const scaleK = prev && patch.scale !== undefined && prev.scale > 0 ? patch.scale / prev.scale : 1;
+  const dRot = prev && patch.rotation !== undefined ? patch.rotation - prev.rotation : 0;
+  const scaled = scaleOwnedDistances(data, shapeId, scaleK);
+  return rotateOwnedAngles({ ...data, points: scaled }, shapeId, dRot);
+}
+
+/** Construction points that belong with this shape, in image pixels. Other shapes' points are left out. */
+export function groupExtraPx(data: SceneData, shapeId: string): Vec[] {
+  const w = buildWorld(data);
+  const owned = (r: Ref) => ownerOfRef(data, r) === shapeId;
+  const out: Vec[] = [];
+  const seen = new Set<string>();
+  const add = (r: Ref) => {
+    const key = JSON.stringify(r);
+    if (seen.has(key)) return;
+    const owner = ownerOfRef(data, r);
+    if (owner && owner !== shapeId) return;
+    const u = w.ref(r);
+    if (!u) return;
+    seen.add(key);
+    out.push(toPx(data, u));
+  };
+  for (const p of data.points) if (ownerOfDef(data, p.def) === shapeId) add({ p: p.id });
+  for (const l of data.lines) {
+    if (!owned(l.a) && !owned(l.b)) continue;
+    for (const r of [l.a, l.b, ...(l.via ?? [])]) add(r);
+  }
+  const s = data.shapes.find((x) => x.id === shapeId);
+  const geo = s ? geometryOf(s) : null;
+  if (s && geo?.circle) {
+    for (const m of data.marks) {
+      if ((m.kind !== 'tick' && m.kind !== 'arrow') || !('circle' in m) || m.circle !== shapeId) continue;
+      const a = (m.angle * Math.PI) / 180;
+      const u = toUnits(s, { x: (geo.circle.cx ?? 0) + geo.circle.r * Math.cos(a), y: (geo.circle.cy ?? 0) + geo.circle.r * Math.sin(a) });
+      out.push(toPx(data, u));
+    }
+  }
+  return out;
+}
+
 export function ownerOfDef(data: SceneData, d: PointDef, depth = 0): string | undefined {
   switch (d.t) {
     case 'world':
@@ -227,6 +311,7 @@ export function ownerOfDef(data: SceneData, d: PointDef, depth = 0): string | un
     case 'cross':
       return ownerOfRef(data, d.a, depth);
     case 'lineCircle':
+    case 'circs':
       return d.shape;
     case 'offset':
     case 'rayHit':
@@ -289,7 +374,7 @@ export function pointPositions(data: SceneData): Map<string, Vec | null> {
 
 /** Re-centre the group (shapes + constructions) on the image and choose the px-per-unit scale. */
 export function fitScene(data: SceneData): SceneData {
-  if (data.shapes.length === 0) return { ...data, viewScale: 40 };
+  if (data.shapes.length === 0) return { ...data, viewScale: 40 * Math.min(data.canvas.w, data.canvas.h) / 900 };
   const w = buildWorld(data);
   const b = unionBounds(data.shapes.map(boundsUnits));
   for (const p of w.pt.values()) {
@@ -339,7 +424,7 @@ export function spatialRef(data: SceneData, r: Ref, depth = 0): SpatialPoint | n
   return p ? spatialDef(data, p.def, depth + 1) : null;
 }
 export function spatialDef(data: SceneData, def: PointDef, depth = 0): SpatialPoint | null {
-  if(depth>100||def.t==='cross'||def.t==='lineCircle'||def.t==='world')return null;
+  if(depth>100||def.t==='cross'||def.t==='lineCircle'||def.t==='circs'||def.t==='world')return null;
   const get=(r:Ref)=>spatialRef(data,r,depth+1);
   if(def.t==='local'||def.t==='circ'){
     const s=shapeOf(data,def.shape);if(!s?.solid)return null;

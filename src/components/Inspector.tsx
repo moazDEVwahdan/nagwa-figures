@@ -2,9 +2,9 @@ import { AxesInspector } from './AxesInspector';
 import { ClipInspector, ClipPreview } from './ClipsPanel';
 import { SymbolInspector, SymbolPreview } from './SymbolsPanel';
 import { useEffect, useState } from 'react';
-import { formatNumber, localizeName } from '../core/labels';
+import { formatNumber, localizeName, shownArabicName } from '../core/labels';
 import { geometryOf, resampleFreePath } from '../core/scene';
-import { buildWorld, ownerOfRef, refName, spatialDistance, vlen, vsub } from '../core/world';
+import { buildWorld, ownerOfDef, ownerOfRef, refName, spatialDistance, vlen, vsub } from '../core/world';
 import { DEF_BY_ID, sideLengths } from '../core/shapes2d';
 import { useStore } from '../core/store';
 import { solidSettings } from '../core/shapes3d';
@@ -34,15 +34,17 @@ function NumField({ label, value, onCommit, min, max, step, suffix }: { label: s
   );
 }
 
-function TextField({ value, onCommit, placeholder, width }: { value: string; onCommit: (t: string) => void; placeholder?: string; width?: number }) {
+function TextField({ value, onCommit, placeholder, width, className, label, dir }: { value: string; onCommit: (t: string) => void; placeholder?: string; width?: number; className?: string; label?: string; dir?: 'ltr' | 'rtl' }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => setTxt(value), [value]);
   return (
     <input
-      className="txt"
+      className={className ? `txt ${className}` : 'txt'}
       style={width ? { width } : undefined}
       value={txt}
       placeholder={placeholder}
+      aria-label={label}
+      dir={dir}
       onChange={(e) => setTxt(e.target.value)}
       onBlur={() => txt !== value && onCommit(txt)}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
@@ -52,11 +54,21 @@ function TextField({ value, onCommit, placeholder, width }: { value: string; onC
 
 const PRESETS = [0, 30, 45, 60, 90, 120, 135, 150, 180];
 
+function pointKind(t: string): string {
+  if (t === 'foot') return 'foot';
+  if (t === 'cross' || t === 'lineCircle' || t === 'circs') return 'intersection';
+  if (t === 'ratio') return 'on a line';
+  if (t === 'circ') return 'on circle';
+  if (t === 'local') return 'free';
+  return 'derived';
+}
+
 function ConstructionList() {
   const points = useStore((s) => s.points);
   const lines = useStore((s) => s.lines);
   const marks = useStore((s) => s.marks);
   const shapes = useStore((s) => s.shapes);
+  const style = useStore((s) => s.style);
   const { patchPoint, patchLine, patchMark, removePoint, removeLine, removeMark, clearConstructions, clearPoints, clearLines, clearMarks } = useStore.getState();
   if (!points.length && !lines.length && !marks.length) return null;
   const st = useStore.getState();
@@ -94,15 +106,24 @@ function ConstructionList() {
             </span>
           </div>
           <div className="cons">
-            {points.map((p) => (
-              <div key={p.id} className="con-row">
-                <TextField value={p.name} width={38} onCommit={(t) => patchPoint(p.id, { name: t.toUpperCase(), showLabel: t.trim() !== '' })} />
-                <span className="muted small">{p.def.t === 'foot' ? 'foot' : p.def.t === 'cross' || p.def.t === 'lineCircle' ? 'intersection' : p.def.t === 'ratio' ? 'on a line' : p.def.t === 'circ' ? 'on circle' : p.def.t === 'local' ? 'free' : 'derived'}</span>
-                <label className="check tiny"><input type="checkbox" checked={p.showLabel} onChange={(e) => patchPoint(p.id, { showLabel: e.target.checked })} />name</label>
-                <label className="check tiny"><input type="checkbox" checked={p.dot} onChange={(e) => patchPoint(p.id, { dot: e.target.checked })} />dot</label>
-                <button className="icon-btn danger" onClick={() => removePoint(p.id)} aria-label="Delete point">✕</button>
+            {points.map((p) => {
+              const own = shapes.find((s) => s.id === ownerOfDef(data, p.def));
+              const caseMode = own?.caseMode ?? 'upper';
+              const arabic = shownArabicName(p.name, p.nameAr, caseMode, style);
+              const autoArabic = shownArabicName(p.name, undefined, caseMode, style);
+              return (
+              <div key={p.id} className="con-row con-point">
+                <TextField className="con-name-en" dir="ltr" label={`English name ${p.name || p.id}`} value={p.name} onCommit={(t) => { const name = t.toUpperCase(); patchPoint(p.id, { name, showLabel: name.trim() !== '' || !!p.nameAr?.trim() }); }} />
+                <span className="con-point-kind muted small">{pointKind(p.def.t)}</span>
+                <TextField className={p.nameAr === undefined && localizeName(p.name, 'ar', caseMode, style).includes('\uE000') ? 'con-name-ar loop' : 'con-name-ar'} dir="rtl" label={`Arabic name ${p.name || p.id}`} value={arabic} onCommit={(t) => { const next = t.trim(); patchPoint(p.id, { nameAr: next === autoArabic ? undefined : next, showLabel: p.name.trim() !== '' || next !== '' }); }} />
+                <div className="con-point-tools">
+                  <label className="check tiny"><input type="checkbox" checked={p.showLabel} onChange={(e) => patchPoint(p.id, { showLabel: e.target.checked })} />name</label>
+                  <label className="check tiny"><input type="checkbox" checked={p.dot} onChange={(e) => patchPoint(p.id, { dot: e.target.checked })} />dot</label>
+                  <button className="icon-btn danger" onClick={() => removePoint(p.id)} aria-label="Delete point">✕</button>
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
@@ -163,7 +184,7 @@ function ConstructionList() {
                 </div>
               ) : (
                 <button key={m.id} className="chip sm" onClick={() => removeMark(m.id)} title="Remove this mark">
-                  {m.kind === 'right' ? '∟ right angle' : m.kind === 'tick' ? `${nm(m.a)}${nm(m.b)} ticks ×${m.n}` : `${nm(m.a)}${nm(m.b)} » ×${m.n}`} ✕
+                  {m.kind === 'right' ? '∟ right angle' : 'circle' in m ? `${m.kind === 'tick' ? 'circle ticks' : 'circle »'} ×${m.n}` : m.kind === 'tick' ? `${nm(m.a)}${nm(m.b)} ticks ×${m.n}` : `${nm(m.a)}${nm(m.b)} » ×${m.n}`} ✕
                 </button>
               )
             ))}
@@ -179,7 +200,7 @@ export function Inspector() {
   const shapes = useStore((s) => s.shapes);
   const selectedId = useStore((s) => s.selectedId);
   const style = useStore((s) => s.style);
-  const { select, patchShape, removeShape, duplicateShape } = useStore.getState();
+  const { select, patchShape, removeShape, duplicateShape, reorderShape } = useStore.getState();
   const sel = shapes.find((s) => s.id === selectedId);
 
   return (
@@ -187,13 +208,21 @@ export function Inspector() {
       <div className="insp-title">Layers</div>
       {shapes.length === 0 && <div className="muted">No shapes yet.</div>}
       <div className="layers">
-        {shapes.map((s, i) => (
-          <button key={s.id} className={`layer ${s.id === selectedId ? 'on' : ''}`} onClick={() => select(s.id)}>
-            {s.symbol?<span className="layer-symbol-icon"><SymbolPreview symbol={s.symbol}/></span>:s.clip?<span className="layer-symbol-icon"><ClipPreview clip={s.clip} size={22}/></span>:<ShapeIcon defId={s.defId} size={22} />}
-            <span>{s.caption?(s.caption.en.trim()||s.caption.ar.trim()||'Text'):s.clip?.name??s.symbol?.name??DEF_BY_ID[s.defId].label}</span>
-            <small>#{i + 1}</small>
-          </button>
-        ))}
+        {[...shapes].reverse().map((s) => {
+          const i = shapes.indexOf(s);
+          return (
+          <div key={s.id} className={`layer ${s.id === selectedId ? 'on' : ''}`}>
+            <button type="button" className="layer-pick" onClick={() => select(s.id)}>
+              {s.symbol?<span className="layer-symbol-icon"><SymbolPreview symbol={s.symbol}/></span>:s.clip?<span className="layer-symbol-icon"><ClipPreview clip={s.clip} size={22}/></span>:<ShapeIcon defId={s.defId} size={22} />}
+              <span>{s.caption?(s.caption.ar.trim()||s.caption.en.trim()||'Text'):s.clip?.name??s.symbol?.name??DEF_BY_ID[s.defId].label}</span>
+            </button>
+            <span className="layer-order">
+              <button type="button" aria-label="Bring forward" title="Bring forward" disabled={i === shapes.length - 1} onClick={() => reorderShape(s.id, 1)}>↑</button>
+              <button type="button" aria-label="Send backward" title="Send backward" disabled={i === 0} onClick={() => reorderShape(s.id, -1)}>↓</button>
+            </span>
+          </div>
+          );
+        })}
       </div>
       <ConstructionList />
       {sel?.axes && <AxesInspector key={sel.id} s={sel} />}

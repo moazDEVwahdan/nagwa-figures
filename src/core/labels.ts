@@ -46,6 +46,18 @@ export function arLetter(ch: string, style: LabelStyle): string {
   return ar;
 }
 
+/** Arabic letters shown in the name box. The looped alif is the plain alif glyph there. */
+export function shownArabicName(name: string, nameAr: string | undefined, caseMode: 'upper' | 'lower', style: LabelStyle): string {
+  if (nameAr !== undefined) return nameAr;
+  return localizeName(name, 'ar', caseMode, style).replaceAll(ALEF_LOOP, 'ا');
+}
+
+/** Point name drawn on the figure. A custom Arabic name replaces the derived letter. */
+export function pointLabel(name: string, nameAr: string | undefined, lang: Lang, caseMode: 'upper' | 'lower', style: LabelStyle): string {
+  if (lang === 'ar' && nameAr !== undefined) return nameAr;
+  return localizeName(name, lang, caseMode, style);
+}
+
 /** Vertex / point name as displayed in the given language. */
 export function localizeName(
   name: string,

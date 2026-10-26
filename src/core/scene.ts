@@ -2,9 +2,10 @@ import { axesBounds, defaultAxes } from './axes';
 import { captionSize } from './figureLatex';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
+import { inkForCanvas, QUESTION_PORTRAIT } from './imageFrames';
 import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
 
-export const DEFAULT_STYLE: StyleSettings = {
+const LEGACY_STYLE: StyleSettings = {
   stroke: 2.6,
   fontSize: 38,
   markSize: 24,
@@ -17,7 +18,10 @@ export const DEFAULT_STYLE: StyleSettings = {
   alefForm: 'loop',
 };
 
-export const DEFAULT_CANVAS: CanvasSize = { w: 900, h: 1200 }; // 3:4
+export const DEFAULT_CANVAS: CanvasSize = { w: QUESTION_PORTRAIT.w, h: QUESTION_PORTRAIT.h };
+
+/** Line weight and marks follow the default portrait sheet (height 360). Labels stay a ratio of the shape. */
+export const DEFAULT_STYLE: StyleSettings = inkForCanvas(LEGACY_STYLE, DEFAULT_CANVAS);
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
 
@@ -309,13 +313,14 @@ export function unionBounds(list: Bounds[]): Bounds {
   };
 }
 
-/** Place a freshly created shape to the right of the existing group (then the caller re-fits). */
-export function placeNextTo(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
+/** Stack a new shape on the centre of the existing ones. Their offsets stay put. */
+export function placeOnTop(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
   if (existing.length === 0) return s;
   const group = unionBounds(existing.map(boundsUnits));
   const mine = boundsUnits(s);
-  const gap = Math.max((group.maxx - group.minx) * 0.4, 2);
-  return { ...s, offset: { x: group.maxx + gap - mine.minx, y: (group.miny + group.maxy) / 2 } };
+  const dx = (group.minx + group.maxx) / 2 - (mine.minx + mine.maxx) / 2;
+  const dy = (group.miny + group.maxy) / 2 - (mine.miny + mine.maxy) / 2;
+  return { ...s, offset: { x: s.offset.x + dx, y: s.offset.y + dy } };
 }
 
 export interface Placed {

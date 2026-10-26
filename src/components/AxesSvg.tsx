@@ -8,7 +8,7 @@ import { formatNumber, localizeFunctionLabel, localizeName, renderSymbol, toArab
 import { curveGeometry } from '../core/functions';
 import { Txt } from './FigureText';
 export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:SceneData;shape:ShapeInstance;lang:Lang;interactive:boolean;lockAll:boolean;tool?:AxesTool|null}){
-  const a=s.axes!,marker='axis-arrow-'+useId().replace(/:/g,''),stroke=data.style.stroke,fs=labelSize(data,s,lang),locked=lockAll||s.locked;
+  const a=s.axes!,marker='axis-arrow-'+useId().replace(/:/g,''),stroke=data.style.stroke,fs=labelSize(data,s,lang),locked=lockAll||s.locked,ui=Math.min(data.canvas.w,data.canvas.h)/900;
   const P=(p:AxisCoord)=>toPx(data,toUnits(s,projectAxes(p,a)));
   const txt=(key:string,pos:Vec,text:string,size=fs,kind?:'tick'|'fn')=>{const n=s.nudgeByLang?.[lang]?.[key]??s.nudge[key];return <Txt key={key} pos={{x:pos.x+(n?.x??0),y:pos.y+(n?.y??0)}} text={text} lang={lang} size={size} interactive={interactive} locked={locked} owner={s.id} shapeId={s.id} labelKey={key} direction={kind==='tick'||kind==='fn'?'ltr':undefined} paint={kind==='fn'&&lang==='ar'?'fn-rtl':undefined}/>;};
   const number=(n:number)=>{const abs=formatNumber(Math.abs(n)),digits=lang==='ar'?toArabicDigits(abs):abs;if(n<-1e-8)return lang==='ar'?digits+'−':'-'+abs;return lang==='ar'?digits:formatNumber(n);};
@@ -33,10 +33,10 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
       const at=P({...zero,[r.key]:mark.geo});
       if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',lo=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Min']}),hi=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Max']});grid.push(<line key={r.key+mark.geo} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke="#c9d0d5" strokeWidth={stroke*.32}/>);}
       if(a.numbers){
-        ticks.push(<line key={r.key+'t'+mark.geo} data-axis-tick={r.key} x1={at.x-n.x*4} y1={at.y-n.y*4} x2={at.x+n.x*4} y2={at.y+n.y*4} stroke="#000" strokeWidth={stroke*.65}/>);
+        ticks.push(<line key={r.key+'t'+mark.geo} data-axis-tick={r.key} x1={at.x-n.x*4*ui} y1={at.y-n.y*4*ui} x2={at.x+n.x*4*ui} y2={at.y+n.y*4*ui} stroke="#000" strokeWidth={stroke*.65}/>);
         if(!axisRayHidden(a,r.key,mark.geo)){
           const size=fs*.64*nScale;
-          texts.push(txt(`tick:${r.key}:${mark.value}`,(a.dimension===2&&r.key==='y'||a.dimension===3&&r.key==='z')?{x:at.x-(size*.85+5),y:at.y}:{x:at.x,y:at.y+(size*.85+5)},tickText(mark.value,r.key),size,'tick'));
+          texts.push(txt(`tick:${r.key}:${mark.value}`,(a.dimension===2&&r.key==='y'||a.dimension===3&&r.key==='z')?{x:at.x-(size*.85+5*ui),y:at.y}:{x:at.x,y:at.y+(size*.85+5*ui)},tickText(mark.value,r.key),size,'tick'));
         }
       }
     }
@@ -55,6 +55,6 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
     {a.lines.map(l=>{const from=a.points.find(p=>p.id===l.a)!.at,to=a.points.find(p=>p.id===l.b)!.at,ends=l.kind==='line'?clipAxisLine(from,to,s.params,a.dimension):[from,to];if(!ends)return null;const [p,q]=ends.map(P);return <line key={l.id} data-axis-line={l.kind} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="#000" strokeWidth={stroke} strokeDasharray={l.dashed?'9 6':undefined} markerStart={l.kind==='line'?`url(#${marker})`:undefined} markerEnd={`url(#${marker})`}/>;})}</g>
     {texts}
     {a.points.map(point=>{const p=P(point.at),name=localizeName(point.name,lang,s.caseMode,data.style);return <g key={point.id}><circle data-axis-point={point.id} cx={p.x} cy={p.y} r={data.style.dotRadius} fill="#000" pointerEvents="none"/>{point.showName&&txt('axis-name:'+point.id,{x:p.x+fs*.58,y:p.y-fs*.6},name,fs*.8)}{point.showCoordinates&&txt('axis-coord:'+point.id,point.coordinatePosition==='below'?{x:p.x,y:p.y+fs*1.05}:{x:p.x+fs*(.8+coord(point.at).length*.72*.28),y:p.y+fs*.2},coord(point.at),fs*.72,'tick')}</g>;})}
-    {interactive&&tool?.shape===s.id&&tool.picks.map((p,i)=>{const at=P(p);return <circle key={'pick'+i} cx={at.x} cy={at.y} r={11} fill="none" stroke="#14796d" strokeWidth="3" pointerEvents="none"/>;})}
+    {interactive&&tool?.shape===s.id&&tool.picks.map((p,i)=>{const at=P(p);return <circle key={'pick'+i} cx={at.x} cy={at.y} r={11*ui} fill="none" stroke="#14796d" strokeWidth={3*ui} pointerEvents="none"/>;})}
   </g>;
 }

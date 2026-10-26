@@ -11,14 +11,14 @@ import { AxesSvg } from './AxesSvg';
 import type { AxesTool } from '../core/types';
 import { SolidSvg } from './SolidSvg';
 import { toUnits } from '../core/scene';
-import { formatNumber, localizeName, localizeText, toArabicDigits, unitLabel } from '../core/labels';
+import { formatNumber, localizeName, localizeText, pointLabel, toArabicDigits, unitLabel } from '../core/labels';
 import { placeShape, type Placed } from '../core/scene';
 import { interiorAngles } from '../core/shapes2d';
 import type { StepKind, Target } from '../core/tools';
 import { forceSnapLocals } from '../core/forceSnaps';
-import { findCircleHits, findCrossings, type PixelCircle, type PixelSegment } from '../core/intersections';
+import { circleCircle, findCircleHits, findCrossings, type PixelCircle, type PixelSegment } from '../core/intersections';
 import type { Lang, Ref, SceneData, ShapeInstance, StyleSettings, Vec } from '../core/types';
-import { allPointRefs, buildWorld, ownerOfDef, ownerOfRef, spatialRef, refKey, toPx } from '../core/world';
+import { allPointRefs, buildWorld, groupExtraPx, ownerOfDef, ownerOfRef, shapeCircle, spatialRef, refKey, toPx } from '../core/world';
 
 interface Props {
   axesTool?: AxesTool | null;
@@ -56,6 +56,8 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const { w, h } = data.canvas;
   const st: StyleSettings = data.style;
   const G = data.viewScale;
+  /* Chrome tuned on the old 900px sheet. Scale it with the page so handles and marks keep the same size on screen. */
+  const ui = Math.min(w, h) / 900;
   const world = buildWorld(data);
   const P = (r: Ref): Vec | null => {
     const u = world.ref(r);
@@ -176,6 +178,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     }
     if(s.caption){
       const text=s.caption[lang];
+      if(!text.trim())continue;
       const laid=layoutCaption(text||' ',lang,1);
       const xs=pl.geo.points.map(p=>p.x),ys=pl.geo.points.map(p=>p.y);
       const localW=Math.max(...xs)-Math.min(...xs),localH=Math.max(...ys)-Math.min(...ys);
@@ -237,7 +240,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     } else if (closedPoly) parts.push(<polygon key={`pg${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill={fill} {...shapeStroke} strokeDasharray={pathDash} />);
     else if (n >= 2 && !(pl.geo.strokes ?? []).length) parts.push(<polyline key={`pl${s.id}`} points={pts.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" {...shapeStroke} strokeDasharray={pathDash} />);
     const box = boundsPx(pl);
-    if (interactive) parts.push(<rect key={`hit${s.id}`} x={box.x} y={box.y} width={Math.max(box.w, 8)} height={Math.max(box.h, 8)} fill="transparent" data-shape-id={s.id} style={{ cursor: 'move' }} pointerEvents="all" />);
+    if (interactive) parts.push(<rect key={`hit${s.id}`} x={box.x} y={box.y} width={Math.max(box.w, 8 * ui)} height={Math.max(box.h, 8 * ui)} fill="transparent" data-shape-id={s.id} style={{ cursor: 'move' }} pointerEvents="all" />);
     bodies.push(<g key={`b${s.id}`}>{parts}</g>);
     if (pl.circle && s.center.show) {
       const { c } = pl.circle;
@@ -289,7 +292,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         }
         const text = localizeText(al.text.trim() || `${formatNumber(angles[i])}°`, lang, st);
         const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, st.arcRadius + ext + 8))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
+        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, st.arcRadius + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
       }
 
       if (s.showVertexDots) dots.push(<circle key={`dot${s.id}${i}`} cx={v.x} cy={v.y} r={st.dotRadius} fill="#000" />);
@@ -331,7 +334,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const text = localizeText(al.text.trim() || `${formatNumber(trueDeg)}°`, lang, st);
       const bis = norm(add(u1, u2));
       const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, st.arcRadius + ext + 8))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
+      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, st.arcRadius + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
     }
   }
 
@@ -421,6 +424,32 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         a=map(add3(sp.position,d1));b=map(add3(add3(sp.position,d1),d2));c=map(add3(sp.position,d2));
       }
       drawn.push(<path key={`mk${m.id}`} d={`M${a.x} ${a.y} L${b.x} ${b.y} L${c.x} ${c.y}`} fill="none" stroke="#000" strokeWidth={st.stroke * 0.8} />);
+    } else if ('circle' in m) {
+      const s = data.shapes.find((x) => x.id === m.circle);
+      const geo = s ? placeShape(s, G, data.canvas).geo : null;
+      if (!s || !geo?.circle) continue;
+      const rad = (d: number) => (d * Math.PI) / 180;
+      const atOf = (deg: number) => toPx(data, toUnits(s, { x: (geo.circle!.cx ?? 0) + geo.circle!.r * Math.cos(rad(deg)), y: (geo.circle!.cy ?? 0) + geo.circle!.r * Math.sin(rad(deg)) }));
+      const at = atOf(m.angle);
+      const ahead = atOf(m.angle + 6);
+      let tangent = norm(sub(ahead, at));
+      if (m.kind === 'arrow' && (tangent.x < -1e-6 || (Math.abs(tangent.x) < 1e-6 && tangent.y > 0))) tangent = { x: -tangent.x, y: -tangent.y };
+      const across = { x: -tangent.y, y: tangent.x };
+      if (m.kind === 'tick') {
+        for (let i = 0; i < m.n; i++) {
+          const c = add(at, tangent, (i - (m.n - 1) / 2) * 8 * ui);
+          const p1 = add(c, across, -9 * ui);
+          const p2 = add(c, across, 9 * ui);
+          drawn.push(<line key={`tk${m.id}${i}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" />);
+        }
+      } else {
+        for (let i = 0; i < m.n; i++) {
+          const tip = add(at, tangent, ((i - (m.n - 1) / 2) * 11 + 5) * ui);
+          const p1 = add(add(tip, tangent, -9 * ui), across, 7 * ui);
+          const p2 = add(add(tip, tangent, -9 * ui), across, -7 * ui);
+          drawn.push(<path key={`ar${m.id}${i}`} d={`M${p1.x} ${p1.y} L${tip.x} ${tip.y} L${p2.x} ${p2.y}`} fill="none" stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" strokeLinejoin="round" />);
+        }
+      }
     } else {
       const pa = P(m.a);
       const pb = P(m.b);
@@ -430,9 +459,9 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const nrm = { x: -e.y, y: e.x };
       if (m.kind === 'tick') {
         for (let i = 0; i < m.n; i++) {
-          const c = add(mid, e, (i - (m.n - 1) / 2) * 8);
-          const p1 = add(c, nrm, -9);
-          const p2 = add(c, nrm, 9);
+          const c = add(mid, e, (i - (m.n - 1) / 2) * 8 * ui);
+          const p1 = add(c, nrm, -9 * ui);
+          const p2 = add(c, nrm, 9 * ui);
           drawn.push(<line key={`tk${m.id}${i}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" />);
         }
       } else {
@@ -440,9 +469,9 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         if (e.x < -1e-6 || (Math.abs(e.x) < 1e-6 && e.y > 0)) e = { x: -e.x, y: -e.y };
         const nn = { x: -e.y, y: e.x };
         for (let i = 0; i < m.n; i++) {
-          const tip = add(mid, e, (i - (m.n - 1) / 2) * 11 + 5);
-          const p1 = add(add(tip, e, -9), nn, 7);
-          const p2 = add(add(tip, e, -9), nn, -7);
+          const tip = add(mid, e, ((i - (m.n - 1) / 2) * 11 + 5) * ui);
+          const p1 = add(add(tip, e, -9 * ui), nn, 7 * ui);
+          const p2 = add(add(tip, e, -9 * ui), nn, -7 * ui);
           drawn.push(<path key={`ar${m.id}${i}`} d={`M${p1.x} ${p1.y} L${tip.x} ${tip.y} L${p2.x} ${p2.y}`} fill="none" stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" strokeLinejoin="round" />);
         }
       }
@@ -459,10 +488,10 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     const pos = P({ p: p.id });
     if (!pos) continue;
     if (p.dot) dots.push(<circle key={`pd${p.id}`} cx={pos.x} cy={pos.y} r={st.dotRadius} fill="#000" />);
-    if (p.showLabel && p.name) {
-      const own = ownerOfDef(data, p.def);
+    const own = ownerOfDef(data, p.def);
+    const text = pointLabel(p.name, p.nameAr, lang, caseOf(own), st);
+    if (p.showLabel && text) {
       const size=sizeFor(own);
-      const text = localizeName(p.name, lang, caseOf(own), st);
       const cen = centroidOf(own);
       const outward = cen ? sub(pos, cen) : { x: 0, y: -1 };
       const at = nzV(p.nudgeByLang?.[lang] ?? p.nudge, place(pos, Math.hypot(outward.x, outward.y) < 1e-6 ? { x: 0, y: -1 } : outward, estW(text, size), size * 0.8));
@@ -523,29 +552,50 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     }
   }
 
-  /* ---- crossings: snap spots while adding a point on a side / anywhere ---- */
+  /* ---- crossings: visible snap spots while a construction tool is active. They do not take the pointer, so line and point hover stays as it is. ---- */
   const crossMarks: React.JSX.Element[] = [];
-  if (interactive && (hot === 'lineOrCircle' || hot === 'canvas')) {
-    const flat = (id: string) => { const sh = data.shapes.find((x) => x.id === id); return !!sh && !sh.solid && !sh.axes; };
+  if (interactive && hot) {
     const segs: PixelSegment[] = [];
     for (const { s, pl } of placedAll) {
-      if (s.axes || pl.geo.solid || pl.circle) continue;
-      pl.pts.forEach((p, i) => { const j = (i + 1) % pl.pts.length; segs.push({ a: { s: s.id, i }, b: { s: s.id, i: j }, pa: p, pb: pl.pts[j] }); });
+      if (s.axes || s.solid || s.symbol || s.clip || s.caption || pl.geo.solid || s.pathCurved) continue;
+      const n = pl.pts.length;
+      if (n < 2) continue;
+      const last = pl.geo.open || n < 3 ? n - 1 : n;
+      for (let i = 0; i < last; i++) {
+        const j = (i + 1) % n;
+        segs.push({ a: { s: s.id, i }, b: { s: s.id, i: j }, pa: pl.pts[i], pb: pl.pts[j] });
+      }
     }
-    for (const { l, a, b } of conLines) { const o = ownerOfRef(data, l.a), o2 = ownerOfRef(data, l.b); if (o && o2 && flat(o) && flat(o2)) segs.push({ a: l.a, b: l.b, pa: a, pb: b }); }
+    for (const { l, a, b } of conLines) if (!l.curve) segs.push({ a: l.a, b: l.b, pa: a, pb: b });
     const existing: Vec[] = [];
     for (const r of allPointRefs(data)) { const p = P(r); if (p) existing.push(p); }
-    const tol = Math.max(3, st.dotRadius * 0.9);
-    const mark = (key: string, at: Vec, hot: React.JSX.Element) => {
-      hots.push(hot);
-      crossMarks.push(<circle key={key} cx={at.x} cy={at.y} r={5} fill="#fff" stroke="#4f6bed" strokeWidth={1.8} pointerEvents="none" />);
+    const tol = Math.max(3 * ui, st.dotRadius * 0.9);
+    const seen: Vec[] = [];
+    const nearAny = (at: Vec) => existing.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < tol) || seen.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < tol);
+    const mark = (key: string, at: Vec, attrs: Record<string, string | number>) => {
+      if (crossMarks.length >= 80 || nearAny(at)) return;
+      seen.push(at);
+      crossMarks.push(<g key={key}>
+        <circle className="x-mark" cx={at.x} cy={at.y} r={8 * ui} {...attrs} />
+        <circle cx={at.x} cy={at.y} r={2.4 * ui} fill="#4f6bed" />
+      </g>);
     };
     for (const c of findCrossings(segs, existing, tol)) {
-      mark(`sx${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`, c.at, <circle key={`hx${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`} className="hot hot-pt hot-x" cx={c.at.x} cy={c.at.y} r={15} data-hot="x" data-a={JSON.stringify(c.a)} data-b={JSON.stringify(c.b)} data-c={JSON.stringify(c.c)} data-d={JSON.stringify(c.d)} data-k={c.k} />);
+      mark(`sx${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`, c.at, { 'data-xmark': 'x', 'data-a': JSON.stringify(c.a), 'data-b': JSON.stringify(c.b), 'data-c': JSON.stringify(c.c), 'data-d': JSON.stringify(c.d), 'data-k': c.k });
     }
     const circles: PixelCircle[] = placedAll.filter(({ s, pl }) => pl.circle && !s.solid && !s.axes).map(({ s, pl }) => ({ shape: s.id, c: pl.circle!.c, r: pl.circle!.r }));
     for (const c of findCircleHits(segs, circles, existing, tol)) {
-      mark(`sc${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`, c.at, <circle key={`hc${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`} className="hot hot-pt hot-x" cx={c.at.x} cy={c.at.y} r={15} data-hot="xc" data-a={JSON.stringify(c.a)} data-b={JSON.stringify(c.b)} data-circle={c.shape} data-which={c.which} data-k={c.k} />);
+      mark(`sc${c.at.x.toFixed(1)}_${c.at.y.toFixed(1)}`, c.at, { 'data-xmark': 'xc', 'data-a': JSON.stringify(c.a), 'data-b': JSON.stringify(c.b), 'data-circle': c.shape, 'data-which': c.which, 'data-k': c.k });
+    }
+    const sceneCircles = placedAll.flatMap(({ s }) => {
+      const circ = shapeCircle(s);
+      return circ && !s.solid && !s.axes ? [{ id: s.id, ...circ }] : [];
+    });
+    for (let i = 0; i < sceneCircles.length; i++) for (let j = i + 1; j < sceneCircles.length; j++) {
+      circleCircle(sceneCircles[i].c, sceneCircles[i].r, sceneCircles[j].c, sceneCircles[j].r).forEach((at, which) => {
+        const px = toPx(data, at);
+        mark(`cc${i}${j}${which}`, px, { 'data-xmark': 'cc', 'data-shape': sceneCircles[i].id, 'data-other': sceneCircles[j].id, 'data-which': which, 'data-x': at.x, 'data-y': at.y });
+      });
     }
   }
 
@@ -553,7 +603,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const pickMarks: React.JSX.Element[] = [];
   if (interactive) {
     const pickPts = picks.map((t) => {
-      const u = t.kind === 'point' ? P(t.ref) : t.kind === 'world' ? toPx(data, { x: t.x, y: t.y }) : t.kind === 'free' ? (() => {
+      const u = t.kind === 'point' ? P(t.ref) : t.kind === 'world' || t.kind === 'circles' ? toPx(data, { x: t.x, y: t.y }) : t.kind === 'free' ? (() => {
         const sh = data.shapes.find((s) => s.id === t.shape);
         return sh ? toPx(data, toUnits(sh, { x: t.x, y: t.y })) : null;
       })() : t.kind === 'line' ? (() => {
@@ -564,7 +614,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     });
     pickPts.forEach((p, i) => {
       if (!p) return;
-      pickMarks.push(<circle key={`pk${i}`} cx={p.x} cy={p.y} r={6} fill="#4f6bed" stroke="none" pointerEvents="none" />);
+      pickMarks.push(<circle key={`pk${i}`} cx={p.x} cy={p.y} r={6 * ui} fill="#4f6bed" stroke="none" pointerEvents="none" />);
       const q = pickPts[i - 1];
       if (q) pickMarks.push(<line key={`pks${i}`} x1={q.x} y1={q.y} x2={p.x} y2={p.y} stroke="#4f6bed" strokeWidth={st.stroke} pointerEvents="none" />);
     });
@@ -572,7 +622,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       if (t.kind !== 'line') return;
       const a = P(t.a);
       const b = P(t.b);
-      if (a && b) pickMarks.push(<line key={`pkl${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4f6bed" strokeWidth={st.stroke + 4} strokeOpacity={0.35} pointerEvents="none" />);
+      if (a && b) pickMarks.push(<line key={`pkl${i}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="#4f6bed" strokeWidth={st.stroke + 4 * ui} strokeOpacity={0.35} pointerEvents="none" />);
     });
   }
 
@@ -580,49 +630,54 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const sel = interactive && selectedId && !hot ? data.shapes.find((s) => s.id === selectedId) : undefined;
   let overlay: React.JSX.Element | null = null;
   if (sel) {
-    const b = boundsPx(placeShape(sel, G, data.canvas));
-    const pad = 16;
+    const base = boundsPx(placeShape(sel, G, data.canvas));
+    const extra = groupExtraPx(data, sel.id);
+    let minx = base.x, miny = base.y, maxx = base.x + base.w, maxy = base.y + base.h;
+    for (const p of extra) { minx = Math.min(minx, p.x); miny = Math.min(miny, p.y); maxx = Math.max(maxx, p.x); maxy = Math.max(maxy, p.y); }
+    const b = { x: minx, y: miny, w: Math.max(maxx - minx, 1), h: Math.max(maxy - miny, 1) };
+    const pad = 16 * ui;
     const x = b.x - pad;
     const y = b.y - pad;
     const bw = b.w + pad * 2;
     const bh = b.h + pad * 2;
-    const hs = 11;
-    const rotateY=y-34;
+    const hs = 11 * ui;
+    const rotateY = y - 34 * ui;
+    const rx = x + bw / 2;
     overlay = (
       <g>
-        <rect x={x} y={y} width={bw} height={bh} fill="none" stroke="#4f6bed" strokeWidth={1.6} strokeDasharray="7 6" pointerEvents="none" />
-        <line x1={x+bw/2} y1={y} x2={x+bw/2} y2={rotateY} stroke="#4f6bed" strokeWidth={1.6} pointerEvents="none"/>
-        <circle cx={x+bw/2} cy={rotateY} r={16} fill="transparent" data-handle="rotate" className="rotate-handle"/>
-        <circle cx={x+bw/2} cy={rotateY} r={8} fill="#fff" stroke="#4f6bed" strokeWidth={2} data-handle="rotate" className="rotate-handle"/>
-        <path d={`M${x+bw/2-4} ${rotateY-2.5} A4 4 0 1 1 ${x+bw/2+4} ${rotateY-2.5}`} fill="none" stroke="#4f6bed" strokeWidth={1.4} pointerEvents="none"/>
+        <rect x={x} y={y} width={bw} height={bh} fill="none" stroke="#4f6bed" strokeWidth={1.6 * ui} strokeDasharray={`${7 * ui} ${6 * ui}`} pointerEvents="none" />
+        <line x1={rx} y1={y} x2={rx} y2={rotateY} stroke="#4f6bed" strokeWidth={1.6 * ui} pointerEvents="none"/>
+        <circle cx={rx} cy={rotateY} r={16 * ui} fill="transparent" data-handle="rotate" className="rotate-handle"/>
+        <circle cx={rx} cy={rotateY} r={8 * ui} fill="#fff" stroke="#4f6bed" strokeWidth={2 * ui} data-handle="rotate" className="rotate-handle"/>
+        <path d={`M${rx - 4 * ui} ${rotateY - 2.5 * ui} A${4 * ui} ${4 * ui} 0 1 1 ${rx + 4 * ui} ${rotateY - 2.5 * ui}`} fill="none" stroke="#4f6bed" strokeWidth={1.4 * ui} pointerEvents="none"/>
         {[
           [x, y],
           [x + bw, y],
           [x, y + bh],
           [x + bw, y + bh],
         ].map(([hx, hy], i) => (
-          <rect key={i} x={hx - hs / 2} y={hy - hs / 2} width={hs} height={hs} rx={2} fill="#fff" stroke="#4f6bed" strokeWidth={2} data-handle="scale" style={{ cursor: i === 0 || i === 3 ? 'nwse-resize' : 'nesw-resize' }} />
+          <rect key={i} x={hx - hs / 2} y={hy - hs / 2} width={hs} height={hs} rx={2 * ui} fill="#fff" stroke="#4f6bed" strokeWidth={2 * ui} data-handle="scale" style={{ cursor: i === 0 || i === 3 ? 'nwse-resize' : 'nesw-resize' }} />
         ))}
       </g>
     );
   }
 
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${w} ${h}`} {...(interactive ? {} : { width: w, height: h })} className={className} style={style} data-lang={lang}>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${w} ${h}`} {...(interactive ? {} : { width: w, height: h })} className={className} style={{ ...style, ['--ui' as string]: ui }} data-lang={lang}>
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
       <rect width={w} height={h} fill="#fff" />
       {bodies}
       {drawn}
       {dots}
       {texts}
-      {crossMarks}
       {pickMarks}
       {hots}
+      <g className="x-marks">{crossMarks}</g>
       {angleGuide && (
-        <g pointerEvents="none" stroke="#4f6bed" strokeWidth={1.4} fill="none" strokeDasharray="7 6">
+        <g pointerEvents="none" stroke="#4f6bed" strokeWidth={1.4 * ui} fill="none" strokeDasharray={`${7 * ui} ${6 * ui}`}>
           {angleGuide.rays.map(r => <line key={r.angle} x1={angleGuide.originPx.x} y1={angleGuide.originPx.y} x2={r.tip.x} y2={r.tip.y} strokeOpacity={0.45} />)}
-          <line x1={angleGuide.originPx.x} y1={angleGuide.originPx.y} x2={angleGuide.tipPx.x} y2={angleGuide.tipPx.y} strokeWidth={2} strokeDasharray="5 4" />
-          <circle cx={angleGuide.tipPx.x} cy={angleGuide.tipPx.y} r={5} fill="#4f6bed" stroke="none" />
+          <line x1={angleGuide.originPx.x} y1={angleGuide.originPx.y} x2={angleGuide.tipPx.x} y2={angleGuide.tipPx.y} strokeWidth={2 * ui} strokeDasharray={`${5 * ui} ${4 * ui}`} />
+          <circle cx={angleGuide.tipPx.x} cy={angleGuide.tipPx.y} r={5 * ui} fill="#4f6bed" stroke="none" />
         </g>
       )}
       {overlay}
