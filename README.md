@@ -4,7 +4,7 @@ Figure Studio is a drawing app for exam and slide figures. You compose a picture
 
 Work in the browser. Add triangles, polygons, circles, 3D solids, axes, and mechanics bodies (particles, blocks, rods, pulleys, grounds, inclined planes) on the same canvas. Drop constructions on top: points, segments, arcs, force arrows, hinges, walls, and sitting masses. Type figure captions with QMS math. Export PNG or SVG when the figure is ready.
 
-A printable copy of this guide is `docs/Nagwa-Figure-Studio-User-Guide.pdf`.
+The printable user guide (`docs/Nagwa-Figure-Studio-User-Guide.pdf`) is kept on the drawing machine only — it is not in this GitHub repository.
 
 ## Run locally
 

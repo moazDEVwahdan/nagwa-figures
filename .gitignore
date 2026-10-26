@@ -15,7 +15,9 @@ tests/
 examples/
 public/mechanics-review/
 HANDOVER.md
+docs/*.pdf
 docs/*.html
+docs/guide-shots/
 /t5.png
 /t6*.png
 /t7*.png
