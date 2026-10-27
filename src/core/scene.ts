@@ -2,15 +2,16 @@ import { axesBounds, defaultAxes } from './axes';
 import { captionSize } from './figureLatex';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
-import { inkForCanvas, QUESTION_PORTRAIT } from './imageFrames';
+import { QUESTION_PORTRAIT } from './imageFrames';
+import { FONT_PT, STROKE_PT, ptToPx, tiedInk } from './paper';
 import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
 
 const LEGACY_STYLE: StyleSettings = {
-  stroke: 2.6,
-  fontSize: 38,
-  markSize: 24,
-  arcRadius: 38,
-  dotRadius: 4.5,
+  stroke: ptToPx(STROKE_PT),
+  fontSize: ptToPx(FONT_PT),
+  markSize: 1,
+  arcRadius: 1,
+  dotRadius: 1,
   fill: 0.66,
   dAsHamza: false,
   italicLetters: true,
@@ -20,8 +21,8 @@ const LEGACY_STYLE: StyleSettings = {
 
 export const DEFAULT_CANVAS: CanvasSize = { w: QUESTION_PORTRAIT.w, h: QUESTION_PORTRAIT.h };
 
-/** Line weight and marks follow the default portrait sheet (height 360). Labels stay a ratio of the shape. */
-export const DEFAULT_STYLE: StyleSettings = inkForCanvas(LEGACY_STYLE, DEFAULT_CANVAS);
+/** Stroke, dots and arrows are absolute paper sizes. They do not shrink when the canvas changes. */
+export const DEFAULT_STYLE: StyleSettings = tiedInk(LEGACY_STYLE);
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
 

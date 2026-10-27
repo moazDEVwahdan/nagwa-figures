@@ -1,24 +1,33 @@
 import { validateAxes } from './axes';
+import { figureMeasures, type FigureMeasures } from './measures';
 import { useStore } from './store';
 import { geometryOf } from './scene';
 import { SHAPE_DEFS } from './shapes2d';
-import type { SceneData } from './types';
+import type { ProjectSettings, SceneData } from './types';
 import { buildWorld, ownerOfDef, spatialDef, spatialRef } from './world';
 
 export const AUTOSAVE_KEY = 'nagwa-figure-studio.project.v1';
 export interface ProjectDocument {
   format: 'nagwa-figure-studio'; version: 1; scene: SceneData;
-  settings: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean };
+  settings: ProjectSettings;
+  /** Recomputed from the geometry. Lengths are on-page centimetres; angles are y-up. */
+  measures?: FigureMeasures;
+}
+export function projectSettingsOf(s: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean; unit?: ProjectSettings['unit'] }): ProjectSettings {
+  return { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, unit: s.unit ?? 'cm' };
+}
+export function documentFor(scene: SceneData, settings: ProjectSettings): ProjectDocument {
+  return { format: 'nagwa-figure-studio', version: 1, scene, settings, measures: figureMeasures(scene, settings.unit) };
 }
 export function currentProject(): ProjectDocument {
   const s = useStore.getState();
   const scene: SceneData = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
-  return { format: 'nagwa-figure-studio', version: 1, scene, settings: { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels } }; 
+  return documentFor(scene, projectSettingsOf(s));
 }
 /** Main workspace stays authoritative while the custom editor owns the canvas. */
 export function drawingProject():ProjectDocument {
   const s=useStore.getState();
-    if((s.workspaceMode==='custom')&&s.drawingBackup)return {format:'nagwa-figure-studio',version:1,scene:s.drawingBackup.scene,settings:s.drawingBackup.settings};
+    if((s.workspaceMode==='custom')&&s.drawingBackup)return documentFor(s.drawingBackup.scene, projectSettingsOf(s.drawingBackup.settings));
   return currentProject();
 }
 export function projectText() { return JSON.stringify(currentProject(), null, 2); }
@@ -32,6 +41,8 @@ export function parseProjectText(text: string): ProjectDocument {
   if (p?.format !== 'nagwa-figure-studio' || p.version !== 1) fail();
   const d = p.scene, o = p.settings;
   if (!d || !o || typeof o.fileName !== 'string' || !['light', 'dark'].includes(o.theme) || typeof o.lockAll !== 'boolean' || typeof o.separateLabels !== 'boolean') fail();
+  if (o.unit !== undefined && o.unit !== 'cm' && o.unit !== 'm' && o.unit !== 'km') fail();
+  o.unit = o.unit ?? 'cm';
   if (!d.canvas || !finite(d.canvas.w) || !finite(d.canvas.h) || d.canvas.w < 200 || d.canvas.h < 200 || d.canvas.w > 4000 || d.canvas.h > 4000 || !finite(d.viewScale) || d.viewScale <= 0) fail();
   if (![d.shapes, d.points, d.lines, d.marks].every(a => Array.isArray(a) && a.length <= 1000)) fail();
   const ids = new Set<string>();
@@ -146,7 +157,7 @@ export function parseProjectText(text: string): ProjectDocument {
       if (!w.ref(mark.a) || !w.ref(mark.b) || ((mark.kind === 'right' || mark.kind === 'attachment') && !w.ref(mark.at))) fail();
     }
   } catch { fail(); }
-  return { format: 'nagwa-figure-studio', version: 1, scene: d, settings: o }; 
+  return { format: 'nagwa-figure-studio', version: 1, scene: d, settings: o };
 }
 
 export function loadProjectText(text: string) { const p = parseProjectText(text); useStore.getState().loadProject(p.scene, p.settings); }

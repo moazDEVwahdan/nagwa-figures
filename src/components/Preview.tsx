@@ -7,6 +7,7 @@ import { useStore } from '../core/store';
 import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, stepAccepts, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
 import { buildWorld, fromPx, toPx } from '../core/world';
+import { displayLength } from '../core/paper';
 import { SceneSvg } from './SceneSvg';
 import { circularPoint, unprojectPlane } from '../core/spatial';
 import { projector, solidSettings } from '../core/shapes3d';
@@ -71,7 +72,7 @@ function parseRef(s: string | null): Ref | null {
   return null;
 }
 
-export function Preview({ lang }: { lang: Lang }) {
+export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
   const canvas = useStore((s) => s.canvas);
   const shapes = useStore((s) => s.shapes);
   const points = useStore((s) => s.points);
@@ -101,12 +102,13 @@ export function Preview({ lang }: { lang: Lang }) {
     const el = cell.current;
     if (!el) return;
     const ro = new ResizeObserver(() => {
-      const k = Math.min((el.clientWidth - 8) / canvas.w, (el.clientHeight - 8) / canvas.h);
-      setBox({ w: Math.max(80, canvas.w * k), h: Math.max(80, canvas.h * k) });
+      const margin = zoom > 1 ? 48 : 8;
+      const k = Math.min((el.clientWidth - margin) / canvas.w, (el.clientHeight - margin) / canvas.h);
+      setBox({ w: Math.max(80, canvas.w * k * zoom), h: Math.max(80, canvas.h * k * zoom) });
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [canvas.w, canvas.h]);
+  }, [canvas.w, canvas.h, zoom]);
 
   const toSvg = (e: React.PointerEvent | React.MouseEvent): Vec => {
     const svg = svgWrap.current!.querySelector('svg')!;
@@ -289,7 +291,8 @@ export function Preview({ lang }: { lang: Lang }) {
   };
 
   const hover = useRef<Vec | null>(null);
-  const [guide, setGuide] = useState<{ originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[] } | null>(null);
+  const [guide, setGuide] = useState<{ originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[]; readout: string } | null>(null);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const refreshGuide = useCallback((shift: boolean) => {
     const st = useStore.getState();
     const p = hover.current;
@@ -300,15 +303,16 @@ export function Preview({ lang }: { lang: Lang }) {
     const origin = targetScenePos(data, last);
     if (!origin) { setGuide(null); return; }
     const originPx = toPx(data, origin);
+    const readoutFor = (tip: Vec) => displayLength(Math.hypot(tip.x - originPx.x, tip.y - originPx.y), st.unit, lang);
     if (shift && snapTools) {
       const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, last));
-      setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays });
+      setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays, readout: readoutFor(g.tipPx) });
       return;
     }
     const open = !!TOOL_BY_ID[st.tool]?.openEnded || st.picks.length === 1;
     if (!open) { setGuide(null); return; }
-    setGuide({ originPx, tipPx: p, rays: [] });
-  }, []);
+    setGuide({ originPx, tipPx: p, rays: [], readout: readoutFor(p) });
+  }, [lang]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Shift') refreshGuide(e.type === 'keydown'); };
     window.addEventListener('keydown', onKey);
@@ -318,6 +322,8 @@ export function Preview({ lang }: { lang: Lang }) {
 
   const onMove = (e: React.PointerEvent) => {
     hover.current = toSvg(e);
+    const frame = svgWrap.current?.getBoundingClientRect();
+    setCursor(frame ? { x: e.clientX - frame.left, y: e.clientY - frame.top } : null);
     refreshGuide(e.shiftKey);
     const d = drag.current;
     if (!d || e.pointerId!==d.pointerId) return;
@@ -391,7 +397,7 @@ export function Preview({ lang }: { lang: Lang }) {
         <span className={`badge badge-${lang}`}>{lang.toUpperCase()}</span>
         {title}
       </div>
-      <div className="preview-cell" ref={cell}>
+      <div className={`preview-cell${zoom > 1 ? ' free' : ''}`} ref={cell}>
         <div
           className={`frame ${tool || axesTool ? 'tool-active' : ''}`}
           ref={svgWrap}
@@ -404,6 +410,7 @@ export function Preview({ lang }: { lang: Lang }) {
           onDoubleClick={onDouble}
         >
           <SceneSvg axesTool={axesTool} data={data} lang={lang} interactive selectedId={selectedId} hot={step} picks={picks} angleGuide={guide} lockAll={lockAll} className="scene-svg" />
+          {guide && cursor && <div className="len-readout" style={{ left: cursor.x + 16, top: cursor.y + 16 }}>{guide.readout}</div>}
           {shapes.length === 0 && <div className="empty-hint">Pick a shape from the left panel</div>}
         </div>
       </div>

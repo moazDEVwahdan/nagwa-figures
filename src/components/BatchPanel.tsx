@@ -4,7 +4,7 @@ import { SHAPE_DEFS } from '../core/shapes2d';
 import { CSV_TEMPLATE, previewCsv, type CsvPreview } from '../core/csv';
 import { importCsvBatch, useBatchStore, switchBatchRow, setBatchReviewed, pauseBatch, resumeBatch } from '../core/batch';
 import { useStore } from '../core/store';
-import { download, type ExportFormat } from '../core/exportImage';
+import { download } from '../core/exportImage';
 import { exportBatchZip } from '../core/exportBatch';
 
 export function BatchImport(){
@@ -45,7 +45,7 @@ export function BatchImport(){
 }
 
 export function BatchPanel(){
-  const b=useBatchStore(),[format,setFormat]=useState<ExportFormat|'both'>('png'),[ratio,setRatio]=useState(1);
+  const b=useBatchStore(),[ratio,setRatio]=useState(1);
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState('');
   const controller=useRef<AbortController|null>(null);
   if(!b.rows.length)return null;
@@ -60,9 +60,8 @@ export function BatchPanel(){
       <button className="btn sm" onClick={pauseBatch}>Return to single image</button>
     </div>
     <div className="batch-actions">
-      <select aria-label="Batch export format" value={format} onChange={e=>setFormat(e.target.value as ExportFormat|'both')}><option value="png">PNG</option><option value="svg">SVG</option><option value="both">PNG + SVG</option></select>
       <select aria-label="Batch PNG scale" value={ratio} onChange={e=>setRatio(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option></select>
-      <button className="btn primary sm" disabled={busy} onClick={async()=>{setBusy(true);setError('');controller.current=new AbortController();try{await exportBatchZip(format,ratio,(done,total,name)=>setProgress(`${done}/${total} · ${name}`),controller.current.signal);setProgress('Batch ZIP downloaded.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>{busy?'Exporting…':'Export batch ZIP'}</button>
+      <button className="btn primary sm" disabled={busy} onClick={async()=>{setBusy(true);setError('');controller.current=new AbortController();try{await exportBatchZip(ratio,(done,total,name)=>setProgress(`${done}/${total} · ${name}`),controller.current.signal);setProgress('Batch ZIP downloaded.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>{busy?'Exporting…':'Export PNG, SVG, TikZ, JSON'}</button>
       {busy&&<button className="btn sm" onClick={()=>controller.current?.abort()}>Cancel export</button>}
       <span className="small" role="status">{progress||'Save and Autosave include every image.'}</span>
     </div>

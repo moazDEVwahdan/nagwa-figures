@@ -314,12 +314,12 @@ export function Sidebar() {
   const styleBlock = (
     <>
       <label className="slider">
-        <span>Line weight <b>{style.stroke.toFixed(1)}</b></span>
-        <input type="range" min={0.3} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
+        <span>Line weight <b>{(style.stroke * 72 / 96).toFixed(3)} pt</b></span>
+        <input type="range" min={0.4} max={4} step={0.01} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
       </label>
       <label className="slider">
-        <span>Label size <b>{Math.round(style.fontSize/38*100)}%</b></span>
-        <input type="range" min={12} max={76} step={1} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
+        <span>Label size <b>{(style.fontSize * 72 / 96).toFixed(2)} pt</b></span>
+        <input type="range" min={8} max={32} step={0.25} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
       </label>
       <label className="slider">
         <span>Figure size on canvas <b>{Math.round(style.fill * 100)}%</b></span>

@@ -1,4 +1,3 @@
-import amiri400 from '@fontsource/amiri/files/amiri-arabic-400-normal.woff2?url';
 import stix400 from '@fontsource/stix-two-text/files/stix-two-text-latin-400-normal.woff2?url';
 import stix400i from '@fontsource/stix-two-text/files/stix-two-text-latin-400-italic.woff2?url';
 import katexMain from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Main-Regular.woff2?url';
@@ -9,10 +8,16 @@ import katexLooped from '@nagwa-limited/mathlive/dist/fonts/KaTeX_Looped-Regular
 import notoNaskh from '@nagwa-limited/mathlive/dist/fonts/NotoNaskhArabic-Regular.woff2?url';
 import stix2 from '@nagwa-limited/mathlive/dist/fonts/STIX2Text-Regular.woff2?url';
 
-/** Fonts used inside the figures. Everything is bundled: no CDN, no external requests. */
+/** Fonts used inside the figures. Everything is bundled: no CDN, no external requests.
+ * Arabic text uses Noto Naskh Arabic, the maintained drawing of Droid Arabic Naskh. */
+export const FONT_AR_NAME = 'Droid Arabic Naskh';
+export const FONT_EN_NAME = 'STIX Two Text';
+
 const FACES = [
-  { family: 'FigArabic', url: amiri400, style: 'normal' },
+  { family: 'FigArabic', url: notoNaskh, style: 'normal' },
+  { family: 'Droid Arabic Naskh', url: notoNaskh, style: 'normal' },
   { family: 'FigSerif', url: stix400, style: 'normal' },
+  { family: 'STIX Two Text', url: stix400, style: 'normal' },
   { family: 'FigSerif', url: stix400i, style: 'italic' },
   { family: 'KaTeX_Main', url: katexMain, style: 'normal' },
   { family: 'KaTeX_Math', url: katexMath, style: 'italic' },

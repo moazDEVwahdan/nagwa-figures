@@ -3,7 +3,9 @@ import { Inspector } from './components/Inspector';
 import { Preview } from './components/Preview';
 import { Sidebar } from './components/Sidebar';
 import { Tooltip } from './components/Tooltip';
-import { exportOne, exportZip, type ExportFormat } from './core/exportImage';
+import { exportZip } from './core/exportImage';
+import { CROP_MESSAGE } from './core/crop';
+import type { Lang, MeasureUnit } from './core/types';
 import { useStore } from './core/store';
 import { AUTOSAVE_KEY } from './core/project';
 import { installBatchTracking, loadWorkspaceText, workspaceText, useBatchStore } from './core/batch';
@@ -43,7 +45,7 @@ function ProjectMenu() {
     // pointer move or tool notice. Each row remains responsive in large batches.
     const unsubscribe = useStore.subscribe((s,previous)=>{
       if(s.workspaceMode!=='drawing')return;
-      if(['canvas','shapes','points','lines','marks','style','viewScale','fileName','theme','lockAll','separateLabels'].some(k=>s[k as keyof typeof s]!==previous[k as keyof typeof s]))changed();
+      if(['canvas','shapes','points','lines','marks','style','viewScale','fileName','theme','lockAll','separateLabels','unit'].some(k=>s[k as keyof typeof s]!==previous[k as keyof typeof s]))changed();
     });
     const unsubscribeBatch = useBatchStore.subscribe((s,previous)=>{
       if(s.enabled!==previous.enabled||s.active!==previous.active||s.single!==previous.single||s.rows.length!==previous.rows.length||s.rows.some((r,i)=>r.project!==previous.rows[i]?.project||r.reviewed!==previous.rows[i]?.reviewed))changed();
@@ -76,17 +78,23 @@ function ProjectMenu() {
 
 function ExportMenu() {
   const [open, setOpen] = useState(false);
-  const [fmt, setFmt] = useState<ExportFormat | 'both'>('png');
   const [ratio, setRatio] = useState(1);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const empty = useStore((s) => s.shapes.length === 0);
 
-  const run = async (job: () => Promise<void>) => {
+  const run = async () => {
     setBusy(true);
     setErr('');
     try {
-      await job();
+      const s = useStore.getState();
+      if (s.tightenForExport()) {
+        setErr(CROP_MESSAGE);
+        return;
+      }
+      const data = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
+      const name = s.fileName.trim() || 'figure';
+      await exportZip(data, { fileName: name, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, unit: s.unit }, name, ratio);
       setOpen(false);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -94,26 +102,12 @@ function ExportMenu() {
       setBusy(false);
     }
   };
-  const data = () => {
-    const s = useStore.getState();
-    return { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
-  };
-  const name = () => useStore.getState().fileName.trim() || 'figure';
-  const single = fmt === 'both' ? 'png' : fmt;
 
   return (
     <div className="export">
       <button className="btn primary" disabled={empty} onClick={() => setOpen(!open)}>Export ▾</button>
       {open && (
         <div className="pop">
-          <div className="pop-row">
-            <span>Format</span>
-            <div className="chips">
-              {(['png', 'svg', 'both'] as const).map((f) => (
-                <button key={f} className={`chip sm ${fmt === f ? 'on' : ''}`} onClick={() => setFmt(f)}>{f.toUpperCase()}</button>
-              ))}
-            </div>
-          </div>
           <div className="pop-row">
             <span>PNG scale</span>
             <div className="chips">
@@ -122,13 +116,9 @@ function ExportMenu() {
               ))}
             </div>
           </div>
-          <button className="btn primary wide" disabled={busy} onClick={() => run(() => exportZip(data(), name(), fmt, ratio))}>
-            {busy ? 'Working…' : 'Download both languages (ZIP)'}
+          <button className="btn primary wide" disabled={busy} onClick={() => void run()}>
+            {busy ? 'Working…' : 'PNG, SVG, TikZ, JSON'}
           </button>
-          <div className="pop-split">
-            <button className="btn" disabled={busy} onClick={() => run(() => exportOne(data(), 'ar', name(), single, ratio))}>Arabic only</button>
-            <button className="btn" disabled={busy} onClick={() => run(() => exportOne(data(), 'en', name(), single, ratio))}>English only</button>
-          </div>
           {err && <div className="warn">{err}</div>}
         </div>
       )}
@@ -183,7 +173,11 @@ export default function App() {
   const batchEnabled = useBatchStore(s=>s.enabled);
   const customMode=useStore(s=>s.workspaceMode==='custom');
   const clipMode=useStore(s=>s.workspaceMode==='clips');
-  const [largeFigures, setLargeFigures] = useState(false);
+  const [freeLang, setFreeLang] = useState<Lang | null>(null);
+  const [freePick, setFreePick] = useState(false);
+  const [growBy, setGrowBy] = useState('80');
+  const [growDir, setGrowDir] = useState<'left' | 'right' | 'up' | 'down'>('right');
+  const unit = useStore((s) => s.unit);
   const { undo, redo, fit, setTheme, setFileName, setLockAll, resetLabels } = useStore.getState();
 
   useEffect(()=>restoreCustom(),[]);
@@ -247,7 +241,7 @@ export default function App() {
           {!customMode&&!clipMode&&<ExportMenu />}
         </div>
       </header>
-      {clipMode ? <main className="workspace clip-workspace"><ClipStudio /></main> : <main className={`workspace${largeFigures ? ' figures-max' : ''}`}>
+      {clipMode ? <main className="workspace clip-workspace"><ClipStudio /></main> : <main className="workspace">
         <Sidebar />
         <section className="stage">
           <div className="workspace-heading"><div><h1>{customMode?'Custom shapes studio':'Your drawing workspace'}</h1><p>{customMode?'Create and manage reusable figures in a separate workspace.':'Build once. Review in Arabic and English.'}</p></div><span className="workspace-mode">{customMode ? 'Custom editor' : batchEnabled ? 'CSV batch' : 'Single image'}</span></div>
@@ -268,13 +262,37 @@ export default function App() {
           <Tooltip tip="Light / dark interface (figures stay white)" side="bottom">
             <button className="icon-btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? '☾' : '☀'}</button>
           </Tooltip>
-          <Tooltip tip="Hide the side panels and show both images as large as the window allows" side="bottom">
-            <button className={`btn ${largeFigures ? 'on' : ''}`} aria-pressed={largeFigures} onClick={() => setLargeFigures((v) => !v)}>{largeFigures ? 'Exit large view' : 'Large view'}</button>
+          <div className="chips" role="group" aria-label="Measurement unit">
+            {(['cm', 'm', 'km'] as MeasureUnit[]).map((u) => (
+              <button key={u} type="button" className={`chip sm ${unit === u ? 'on' : ''}`} onClick={() => useStore.getState().setUnit(u)}>{u === 'cm' ? 'cm' : u === 'm' ? 'm' : 'km'}</button>
+            ))}
+          </div>
+          <Tooltip tip="Zoom one language and add canvas space in a single direction" side="bottom">
+            <button className={`btn ${freeLang ? 'on' : ''}`} aria-pressed={!!freeLang} onClick={() => { if (freeLang) { setFreeLang(null); setFreePick(false); } else setFreePick((v) => !v); }}>{freeLang ? 'Exit free view' : 'Free view'}</button>
           </Tooltip>
+          {freePick && !freeLang && (
+            <div className="chips" role="group" aria-label="Free view language">
+              <button type="button" className="chip sm" onClick={() => { setFreeLang('ar'); setFreePick(false); }}>عربي</button>
+              <button type="button" className="chip sm" onClick={() => { setFreeLang('en'); setFreePick(false); }}>English</button>
+            </div>
+          )}
           </div>
           <TextComposer />
           <ToolBar />
-          {batchEnabled&&!customMode ? <BatchGallery /> : <div className="stage-grid single-canvas"><Preview lang="ar" /><Preview lang="en" /></div>}
+          {freeLang && (
+            <form className="free-grow" onSubmit={(e) => { e.preventDefault(); useStore.getState().growCanvas(growDir, Number(growBy)); }}>
+              <span>Add space</span>
+              <input aria-label="Pixels to add" type="number" min={1} max={2000} value={growBy} onChange={(e) => setGrowBy(e.target.value)} />
+              <select aria-label="Direction" value={growDir} onChange={(e) => setGrowDir(e.target.value as 'left' | 'right' | 'up' | 'down')}>
+                <option value="right">Right</option>
+                <option value="left">Left</option>
+                <option value="up">Up</option>
+                <option value="down">Down</option>
+              </select>
+              <button className="btn sm" type="submit">Add</button>
+            </form>
+          )}
+          {freeLang ? <div className="stage-grid single-canvas free-stage"><Preview lang={freeLang} zoom={2} /></div> : batchEnabled&&!customMode ? <BatchGallery /> : <div className="stage-grid single-canvas"><Preview lang="ar" /><Preview lang="en" /></div>}
         </section>
         {customMode?<div className="custom-studio-side"><CustomShapesPanel /><Inspector /></div>:<Inspector />}
       </main>}

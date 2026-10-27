@@ -9,7 +9,7 @@ import type { ProjectDocument } from './project';
 const DRAFT_KEY='nagwa-figure-studio.custom-draft.v1';
 export const useCustomEditor=create<{name:string;editingKey:string|null;error:string;draftError:string}>(()=>({name:'',editingKey:null,error:'',draftError:''}));
 function blank():ProjectDocument {
-  return {format:'nagwa-figure-studio',version:1,scene:{canvas:{...DEFAULT_CANVAS},style:{...DEFAULT_STYLE},viewScale:40,shapes:[],points:[],lines:[],marks:[]},settings:{fileName:'custom_figure',theme:useStore.getState().theme,lockAll:true,separateLabels:false}};
+  return {format:'nagwa-figure-studio',version:1,scene:{canvas:{...DEFAULT_CANVAS},style:{...DEFAULT_STYLE},viewScale:40,shapes:[],points:[],lines:[],marks:[]},settings:{fileName:'custom_figure',theme:useStore.getState().theme,lockAll:true,separateLabels:false,unit:'cm'}};
 }
 function showDraft(project:ProjectDocument){
   useStore.setState({...project.scene,...project.settings,past:[],future:[],selectedId:project.scene.shapes[0]?.id??null,tool:null,axesTool:null,picks:[],notice:null,repeatTool:false});

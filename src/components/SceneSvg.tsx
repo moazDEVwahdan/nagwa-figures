@@ -1,4 +1,5 @@
 import { labelSize } from '../core/labelSizing';
+import { ARROW_TO_STROKE, ARC_TO_STROKE, DOT_TO_STROKE, MARK_TO_STROKE } from '../core/paper';
 import { projector, solidSettings } from '../core/shapes3d';
 import { circularPoint, add3, sub3, mul3, unit3 } from '../core/spatial';
 import type React from 'react';
@@ -55,6 +56,9 @@ export function boundsPx(p: Placed): { x: number; y: number; w: number; h: numbe
 export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId = null, hot = null, picks = [], angleGuide = null, lockAll = false, css, className, style }: Props) {
   const { w, h } = data.canvas;
   const st: StyleSettings = data.style;
+  const dotR = st.stroke * DOT_TO_STROKE;
+  const mark = st.stroke * MARK_TO_STROKE;
+  const arcR = st.stroke * ARC_TO_STROKE;
   const G = data.viewScale;
   /* Chrome tuned on the old 900px sheet. Scale it with the page so handles and marks keep the same size on screen. */
   const ui = Math.min(w, h) / 900;
@@ -226,7 +230,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       parts.push(<path key={`sk${s.id}${i}`} d={d} fill={sk.fill ? '#000' : fill} {...shapeStroke} strokeDasharray={sk.dashed ? `${st.stroke * 4} ${st.stroke * 3}` : undefined} />);
       if (sk.arrow && pts.length >= 2) {
         const b = pts[pts.length - 1], a = pts[pts.length - 2];
-        const u = norm(sub(b, a)), nrm = { x: -u.y, y: u.x }, m = st.markSize * 1.1 * (s.params.weight ?? s.mechanicsStroke ?? 1);
+        const u = norm(sub(b, a)), nrm = { x: -u.y, y: u.x }, m = st.stroke * ARROW_TO_STROKE * (s.params.weight ?? s.mechanicsStroke ?? 1);
         const base = add(b, u, -m);
         parts.push(<path key={`ar${s.id}${i}`} d={`M${b.x} ${b.y} L${base.x + nrm.x * m * 0.38} ${base.y + nrm.y * m * 0.38} L${base.x - nrm.x * m * 0.38} ${base.y - nrm.y * m * 0.38} Z`} fill="#000" stroke="none" />);
       }
@@ -246,7 +250,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const { c } = pl.circle;
       const raw = s.center.name.trim();
       if (raw) {
-        dots.push(<circle key={`cd${s.id}`} cx={c.x} cy={c.y} r={st.dotRadius} fill="#000" />);
+        dots.push(<circle key={`cd${s.id}`} cx={c.x} cy={c.y} r={dotR} fill="#000" />);
         const name = lang === 'ar' && raw.toUpperCase() === 'O' ? 'م' : localizeName(raw, lang, s.caseMode, st);
         const pos = nzS(s, 'c', place(c, { x: -0.7, y: 0.7 }, estW(name, size), size * 0.8));
         texts.push(<Txt key={`cl${s.id}`} pos={pos} text={name} lang={lang} size={size} italic={st.italicLetters} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="c" />);
@@ -273,7 +277,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       });
       const rightMarkVisible=s.showRightMarks&&isRight&&!(s.hideSplitRightMarks&&splitByLine);
       if (rightMarkVisible) {
-        const m = st.markSize;
+        const m = mark;
         const a = add(v, u1, m);
         const b = add(a, u2, m);
         const c = add(v, u2, m);
@@ -283,7 +287,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const al = s.angles[i];
       if (al?.show && s.defId !== 'mech-wedge') {
         const bis = norm(add(u1, u2));
-        const r = st.arcRadius;
+        const r = arcR;
         if (al.arc && !rightMarkVisible) {
           const a = add(v, u1, r);
           const b = add(v, u2, r);
@@ -292,10 +296,10 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         }
         const text = localizeText(al.text.trim() || `${formatNumber(angles[i])}°`, lang, st);
         const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, st.arcRadius + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
+        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, arcR + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
       }
 
-      if (s.showVertexDots) dots.push(<circle key={`dot${s.id}${i}`} cx={v.x} cy={v.y} r={st.dotRadius} fill="#000" />);
+      if (s.showVertexDots) dots.push(<circle key={`dot${s.id}${i}`} cx={v.x} cy={v.y} r={dotR} fill="#000" />);
 
       if (s.showVertexLabels) {
         const text = localizeName(s.names[i] ?? '', lang, s.caseMode, st);
@@ -324,7 +328,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const v = toPx(data, lower), slope = toPx(data, upper), base = toPx(data, C);
       const u1 = norm(sub(base, v)), u2 = norm(sub(slope, v));
       const al = s.angles[0];
-      const r = st.arcRadius;
+      const r = arcR;
       if (al.arc) {
         const a = add(v, u1, r), bpt = add(v, u2, r);
         const cross = u1.x * u2.y - u1.y * u2.x;
@@ -334,7 +338,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const text = localizeText(al.text.trim() || `${formatNumber(trueDeg)}°`, lang, st);
       const bis = norm(add(u1, u2));
       const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, st.arcRadius + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
+      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, arcR + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
     }
   }
 
@@ -349,10 +353,10 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     }else if(l.curve==='spline'){
       drawn.push(<path key={`cl${l.id}`} d={catmull(splinePts(l,a,b))} fill="none" {...lineStroke} strokeDasharray={dash} strokeLinejoin="round"/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
-    const m=st.markSize*(l.weight??1);
+    const m=st.stroke*ARROW_TO_STROKE*(l.weight??1);
     const arrow=(tip:Vec,dir:Vec,key:string)=>{
-      const base=add(tip,dir,-m*.85),nn={x:-dir.y,y:dir.x};
-      drawn.push(<path key={key} d={`M${tip.x} ${tip.y} L${base.x+nn.x*m*.3} ${base.y+nn.y*m*.3} L${base.x-nn.x*m*.3} ${base.y-nn.y*m*.3} Z`} fill="#000"/>);
+      const base=add(tip,dir,-m),nn={x:-dir.y,y:dir.x};
+      drawn.push(<path key={key} d={`M${tip.x} ${tip.y} L${base.x+nn.x*m*.38} ${base.y+nn.y*m*.38} L${base.x-nn.x*m*.38} ${base.y-nn.y*m*.38} Z`} fill="#000"/>);
     };
     if(l.arrow==='end'||l.arrow==='both')arrow(b,e,`lae${l.id}`);
     if(l.arrow==='start'||l.arrow==='both')arrow(a,{x:-e.x,y:-e.y},`las${l.id}`);
@@ -364,7 +368,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const sub=idx?(lang==='ar'?toArabicDigits(idx):idx):undefined;
       const mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
       const up=nrm.y>0?{x:-nrm.x,y:-nrm.y}:nrm;
-      const at=l.arrow==='middle'?add(mid,up,sizeFor(ownerOfRef(data,l.a))*0.7):add(l.arrow==='start'?a:b,l.arrow==='start'?{x:-e.x,y:-e.y}:e,st.markSize*1.15);
+      const at=l.arrow==='middle'?add(mid,up,sizeFor(ownerOfRef(data,l.a))*0.7):add(l.arrow==='start'?a:b,l.arrow==='start'?{x:-e.x,y:-e.y}:e,mark*1.15);
       const own=ownerOfRef(data,l.a);
       const fs=sizeFor(own)*0.95;
       texts.push(<Txt key={`cf${l.id}`} pos={nzV(l.nudgeByLang?.[lang]??l.nudge,at)} text={letter} sub={sub} lang={lang} size={fs} italic={lang==='en'&&st.italicLetters} interactive={interactive} locked={lockedFor(own)} owner={own} con={`line:${l.id}`} direction={lang==='ar'?'rtl':'ltr'} flip={lang==='ar'}/>);
@@ -392,7 +396,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         if(prefer==='down'&&n.y<0)n={x:-n.x,y:-n.y};
         return n;
       };
-      const k=st.markSize*(m.size??3)/3;
+      const k=mark*(m.size??3)/3;
       if(m.item==='wall'){
         const up={x:0,y:-1},end=add(at,up,k*4.2);
         drawn.push(<line key={`att${m.id}`} x1={at.x} y1={at.y} x2={end.x} y2={end.y} {...stroke}/>);
@@ -412,7 +416,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       if (!at || !pa || !pb) continue;
       const u1 = norm(sub(pa, at));
       const u2 = norm(sub(pb, at));
-      const k = st.markSize;
+      const k = mark;
       let a = add(at, u1, k), b = add(a, u2, k), c = add(at, u2, k);
       const sp=spatialRef(data,m.at),sa=spatialRef(data,m.a),sb=spatialRef(data,m.b);
       if(sp&&sa&&sb&&sp.owner===sa.owner&&sp.owner===sb.owner){
@@ -487,7 +491,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   for (const p of data.points) {
     const pos = P({ p: p.id });
     if (!pos) continue;
-    if (p.dot) dots.push(<circle key={`pd${p.id}`} cx={pos.x} cy={pos.y} r={st.dotRadius} fill="#000" />);
+    if (p.dot) dots.push(<circle key={`pd${p.id}`} cx={pos.x} cy={pos.y} r={dotR} fill="#000" />);
     const own = ownerOfDef(data, p.def);
     const text = pointLabel(p.name, p.nameAr, lang, caseOf(own), st);
     if (p.showLabel && text) {
@@ -569,7 +573,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     for (const { l, a, b } of conLines) if (!l.curve) segs.push({ a: l.a, b: l.b, pa: a, pb: b });
     const existing: Vec[] = [];
     for (const r of allPointRefs(data)) { const p = P(r); if (p) existing.push(p); }
-    const tol = Math.max(3 * ui, st.dotRadius * 0.9);
+    const tol = Math.max(3 * ui, dotR * 0.9);
     const seen: Vec[] = [];
     const nearAny = (at: Vec) => existing.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < tol) || seen.some((p) => Math.hypot(p.x - at.x, p.y - at.y) < tol);
     const mark = (key: string, at: Vec, attrs: Record<string, string | number>) => {

@@ -6,6 +6,7 @@ import { toPx } from '../core/world';
 import type { Lang, SceneData, ShapeInstance, Vec } from '../core/types';
 import { Txt } from './FigureText';
 import { labelSize } from '../core/labelSizing';
+import { DOT_TO_STROKE } from '../core/paper';
 
 const mid = (a:Vec,b:Vec):Vec => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const sub = (a:Vec,b:Vec):Vec => ({x:a.x-b.x,y:a.y-b.y});
@@ -76,12 +77,12 @@ export function SolidSvg({data,shape:s,geometry:g,pts,lang,interactive,locked,pl
   pts.forEach((p,i)=>{
     const incident=g.edges.filter(e=>e.a===i||e.b===i);
     if(!options.showHidden&&incident.length&&incident.every(e=>e.hidden))return;
-    if(s.showVertexDots)dots.push(<circle key={`dot${i}`} cx={p.x} cy={p.y} r={st.dotRadius} fill="#000" />);
+    if(s.showVertexDots)dots.push(<circle key={`dot${i}`} cx={p.x} cy={p.y} r={st.stroke*DOT_TO_STROKE} fill="#000" />);
     if(s.showVertexLabels){const name=localizeName(s.names[i]??'',lang,s.caseMode,st);if(name)labels.push(text(`v${i}`,name,p,sub(p,center),true));}
   });
   if(s.center.show){
     const p=map(g.center),name=lang==='ar'&&s.center.name.toUpperCase()==='O'?'م':localizeName(s.center.name,lang,s.caseMode,st);
-    dots.push(<circle key="center" cx={p.x} cy={p.y} r={st.dotRadius} fill="#000" />);
+    dots.push(<circle key="center" cx={p.x} cy={p.y} r={st.stroke*DOT_TO_STROKE} fill="#000" />);
     labels.push(text('c',name,p,{x:-1,y:1},true));
   }
   return <g data-shape-id={s.id} data-solid={s.defId}>

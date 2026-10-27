@@ -2,7 +2,7 @@ import { customNameKey, type CustomShape } from './customShapes';
 import { cloneScene } from './sceneClone';
 import type { StyleSettings } from './types';
 import { SHAPE_DEFS } from './shapes2d';
-import { CANVAS_PRESETS, canvasLimitError, scaleInk } from './imageFrames';
+import { CANVAS_PRESETS, canvasLimitError } from './imageFrames';
 import { DEFAULT_CANVAS, DEFAULT_STYLE, newShape, geometryOf, syncArrays } from './scene';
 import { fitScene } from './world';
 import { formatNumber } from './labels';
@@ -60,11 +60,10 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
       if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}$/.test(name))throw new Error('id: use up to 120 letters, numbers, underscores, hyphens or dots.');
       if(names.has(name.toLowerCase()))throw new Error(`Duplicate image ID: ${name}.`);
       const source=customMatches[0],project=structuredClone(source.project);project.settings.fileName=name;project.scene=cloneScene(source.project.scene);
-      const fromMin=Math.min(project.scene.canvas.w,project.scene.canvas.h);
       if(fields.canvas_size){const pair=CANVAS_PRESETS[fields.canvas_size];if(!pair)throw new Error('canvas_size: 3:4, 4:3, 1:1, 16:9, mcq-portrait, mcq-landscape or mcq-square.');project.scene.canvas={...pair};}
       if(!!fields.canvas_width!==!!fields.canvas_height)throw new Error('Supply both canvas_width and canvas_height.');
       if(fields.canvas_width){const canvas={w:number(fields.canvas_width,'canvas_width'),h:number(fields.canvas_height,'canvas_height')};const err=canvasLimitError(canvas.w,canvas.h);if(err)throw new Error(err);project.scene.canvas=canvas;}
-      if(fields.canvas_size||fields.canvas_width){project.scene.style=scaleInk(project.scene.style,fromMin,Math.min(project.scene.canvas.w,project.scene.canvas.h));project.scene=fitScene(project.scene);}
+      if(fields.canvas_size||fields.canvas_width)project.scene=fitScene(project.scene);
       parseProjectText(JSON.stringify(project));names.add(name.toLowerCase());rows.push({row:record.line,name,shape:`Custom: ${source.name}`,project});continue;
     }
     const matches=SHAPE_DEFS.filter(d=>!d.hidden&&(d.id===fields.shape.toLowerCase()||d.label.toLowerCase()===fields.shape.toLowerCase()));
@@ -94,7 +93,7 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
     const name=fields.id||`figure_${String(rows.length+1).padStart(3,'0')}`;
     if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}$/.test(name))throw new Error('id: use up to 120 letters, numbers, underscores, hyphens or dots.');
     if(names.has(name.toLowerCase()))throw new Error(`Duplicate image ID: ${name}.`);names.add(name.toLowerCase());
-    const project:ProjectDocument={format:'nagwa-figure-studio',version:1,scene:fitScene({canvas,style:scaleInk({...baseStyle},baseMin,Math.min(canvas.w,canvas.h)),shapes:[s],points:[],lines:[],marks:[],viewScale:40}),settings:{fileName:name,theme:'light',lockAll:true,separateLabels:false}};
+    const project:ProjectDocument={format:'nagwa-figure-studio',version:1,scene:fitScene({canvas,style:{...baseStyle},shapes:[s],points:[],lines:[],marks:[],viewScale:40}),settings:{fileName:name,theme:'light',lockAll:true,separateLabels:false,unit:'cm'}};
     parseProjectText(JSON.stringify(project));rows.push({row:record.line,name,shape:def.label,project});
   }catch(e){issues.push({row:record.line,message:(e as Error).message});}
   return {rows,issues};

@@ -1,4 +1,14 @@
 export type Lang = 'ar' | 'en';
+export type MeasureUnit = 'cm' | 'm' | 'km';
+
+export interface ProjectSettings {
+  fileName: string;
+  theme: 'light' | 'dark';
+  lockAll: boolean;
+  separateLabels: boolean;
+  /** Real-world unit shown beside the pointer. The drawing itself stays in paper centimetres. */
+  unit: MeasureUnit;
+}
 export type Vec = { x: number; y: number };
 export type ConstructionPlane = 'xy' | 'xz' | 'yz';
 

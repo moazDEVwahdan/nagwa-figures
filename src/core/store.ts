@@ -4,8 +4,9 @@ import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
 import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeOnTop, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
-import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
-import { scaleInk } from './imageFrames';
+import type { AnchorKey, DrawingKit, Lang, MeasureUnit, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
+import { tiedInk } from './paper';
+import { cropScene } from './crop';
 import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
 
 type Snapshot = SceneData;
@@ -19,7 +20,7 @@ export interface Notice {
 
 export interface DrawingBackup {
   scene:SceneData;
-  settings:{fileName:string;theme:'light'|'dark';lockAll:boolean;separateLabels:boolean};
+  settings:ProjectSettings;
   past:SceneData[];future:SceneData[];selectedId:string|null;repeatTool:boolean;toolOpts:ToolOpts;
 }
 interface Store extends SceneData {
@@ -37,9 +38,15 @@ interface Store extends SceneData {
   /** Lock: when true no label can be dragged by accident. */
   lockAll: boolean;
   separateLabels: boolean;
+  unit: MeasureUnit;
+  setUnit: (unit: MeasureUnit) => void;
   setSeparateLabels: (v: boolean) => void;
   moveLabel: (kind: "shape" | "point" | "line", id: string, key: string, lang: Lang, delta: Vec) => void;
-  loadProject: (scene: SceneData, settings: { fileName: string; theme: "light" | "dark"; lockAll: boolean; separateLabels: boolean }) => void;
+  loadProject: (scene: SceneData, settings: ProjectSettings) => void;
+  /** Grow the canvas on one side without moving the ink. */
+  growCanvas: (dir: 'left' | 'right' | 'up' | 'down', amount: number) => void;
+  /** Crop to the ink. Returns true when the export must wait for another try. */
+  tightenForExport: () => boolean;
   tool: string | null;
   axesTool:AxesTool|null;
   repeatTool: boolean;
@@ -188,6 +195,8 @@ export const useStore = create<Store>((set, get) => {
     fileName: 'figure',
     lockAll: true,
     separateLabels: false,
+    unit: 'cm',
+    setUnit: (unit) => set({ unit }),
     setSeparateLabels: (separateLabels) => set({ separateLabels }),
     loadProject: (scene, settings) => {
       push();
@@ -348,15 +357,48 @@ export const useStore = create<Store>((set, get) => {
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {
       push();
-      const prev = data();
-      const style = scaleInk(prev.style, Math.min(prev.canvas.w, prev.canvas.h), Math.min(canvas.w, canvas.h));
-      set(fitScene({ ...prev, canvas, style }));
+      set(fitScene({ ...data(), canvas }));
     },
     setStyle: (patch) => {
       push();
       const d = data();
-      const style = { ...d.style, ...patch };
+      const merged = { ...d.style, ...patch };
+      const style = patch.stroke !== undefined ? tiedInk(merged, patch.stroke) : merged;
       set(patch.fill !== undefined ? fitScene({ ...d, style }) : { style });
+    },
+    growCanvas: (dir, amount) => {
+      const n = Math.round(amount);
+      if (!Number.isFinite(n) || n < 1) {
+        set({ notice: notice('error', 'Enter how many pixels to add.') });
+        return;
+      }
+      const d = data();
+      const vs = d.viewScale || 1;
+      let w = d.canvas.w, h = d.canvas.h, deltaSx = 0, deltaSy = 0;
+      if (dir === 'left' || dir === 'right') {
+        if (w + n > 4000) { set({ notice: notice('error', 'Width cannot pass 4000 px.') }); return; }
+        const w2 = w + n;
+        deltaSx = (dir === 'right' ? w / 2 - w2 / 2 : w / 2 + n - w2 / 2) / vs;
+        w = w2;
+      } else {
+        if (h + n > 4000) { set({ notice: notice('error', 'Height cannot pass 4000 px.') }); return; }
+        const h2 = h + n;
+        deltaSy = (dir === 'down' ? n / 2 : -n / 2) / vs;
+        h = h2;
+      }
+      push();
+      set({
+        canvas: { w, h },
+        shapes: d.shapes.map((s) => ({ ...s, offset: { x: s.offset.x + deltaSx, y: s.offset.y + deltaSy } })),
+        points: d.points.map((p) => p.def.t === 'world' ? { ...p, def: { ...p.def, x: p.def.x + deltaSx, y: p.def.y + deltaSy } } : p),
+      });
+    },
+    tightenForExport: () => {
+      const next = cropScene(data());
+      if (!next.changed) return false;
+      push();
+      set(next.scene);
+      return true;
     },
     fit: () => {
       push();

@@ -4,7 +4,9 @@ import { createElement } from 'react';
 import { SceneSvg } from '../components/SceneSvg';
 import { embeddedFontCss } from './fonts';
 import { bakeCaptionMath } from './mathliveHost';
-import type { Lang, SceneData } from './types';
+import { documentFor } from './project';
+import { buildTikz } from './tikz';
+import type { Lang, ProjectSettings, SceneData } from './types';
 
 export async function buildSvg(data: SceneData, lang: Lang): Promise<string> {
   await Promise.all(data.shapes.filter((s) => s.caption).map((s) => bakeCaptionMath(s.caption![lang], lang)));
@@ -48,22 +50,22 @@ export function download(blob: Blob, name: string) {
 
 export type ExportFormat = 'png' | 'svg';
 
-export async function exportOne(data: SceneData, lang: Lang, name: string, fmt: ExportFormat, ratio: number) {
+/** PNG, SVG and TikZ for one language, plus the shared stamps. */
+export async function figureFiles(data: SceneData, lang: Lang, name: string, ratio: number): Promise<Record<string, Uint8Array>> {
+  const files: Record<string, Uint8Array> = {};
   const svg = await buildSvg(data, lang);
-  if (fmt === 'svg') return download(new Blob([svg], { type: 'image/svg+xml' }), `${name}_${lang}.svg`);
-  download(await svgToPng(svg, data.canvas.w, data.canvas.h, ratio), `${name}_${lang}.png`);
+  files[`${name}_${lang}.svg`] = strToU8(svg);
+  files[`${name}_${lang}.png`] = new Uint8Array(await (await svgToPng(svg, data.canvas.w, data.canvas.h, ratio)).arrayBuffer());
+  const tikz = buildTikz(data, lang);
+  files[`${name}_${lang}.tex`] = strToU8(tikz.tex);
+  for (const [path, bytes] of Object.entries(tikz.files)) files[path] = bytes;
+  return files;
 }
 
-/** Both languages in one ZIP: {name}_ar.png, {name}_en.png (+ svg when asked). */
-export async function exportZip(data: SceneData, name: string, fmt: ExportFormat | 'both', ratio: number) {
+/** Both languages, the project JSON, and any picture-stamp PNGs the TikZ files include. */
+export async function exportZip(data: SceneData, settings: ProjectSettings, name: string, ratio: number) {
   const files: Record<string, Uint8Array> = {};
-  for (const lang of ['ar', 'en'] as Lang[]) {
-    const svg = await buildSvg(data, lang);
-    if (fmt === 'svg' || fmt === 'both') files[`${name}_${lang}.svg`] = strToU8(svg);
-    if (fmt === 'png' || fmt === 'both') {
-      const png = await svgToPng(svg, data.canvas.w, data.canvas.h, ratio);
-      files[`${name}_${lang}.png`] = new Uint8Array(await png.arrayBuffer());
-    }
-  }
+  for (const lang of ['ar', 'en'] as Lang[]) Object.assign(files, await figureFiles(data, lang, name, ratio));
+  files[`${name}.figure.json`] = strToU8(JSON.stringify(documentFor(data, { ...settings, fileName: name }), null, 2));
   download(new Blob([zipSync(files) as BlobPart], { type: 'application/zip' }), `${name}.zip`);
 }
