@@ -12,8 +12,11 @@ function polySnaps(p: Vec[], open?: boolean): Vec[] {
   return [...p, ...mids, c];
 }
 
+export const COMPASS_DEG = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+export const SIDE_FRACS = [0.25, 0.5, 0.75] as const;
+
 function rim(c: Vec, r: number): Vec[] {
-  return [0, 45, 90, 135, 180, 225, 270, 315].map(d => {
+  return COMPASS_DEG.map((d) => {
     const t = (d * Math.PI) / 180;
     return { x: c.x + Math.cos(t) * r, y: c.y + Math.sin(t) * r };
   });

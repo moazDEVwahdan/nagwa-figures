@@ -66,7 +66,7 @@ export const DEFAULT_OPTS: ToolOpts = {
   angle: 45,
   dist: 3,
   hit: false,
-  connect: true,
+  connect: false,
   dashed: false,
   requireOn: false,
   markKind: 'tick',
@@ -85,7 +85,7 @@ export const DEFAULT_OPTS: ToolOpts = {
 
 export type ToolResult =
   | { ok: false; error: string }
-  | { ok: true; points: ConPoint[]; lines: ConLine[]; marks: ConMark[]; removeMarks: string[]; shapes: ShapeInstance[]; showCentre?: string; info?: string };
+  | { ok: true; points: ConPoint[]; lines: ConLine[]; marks: ConMark[]; removeMarks: string[]; shapes: ShapeInstance[]; showCentre?: string; info?: string; measurePx?: number };
 
 export type ToolGroup = 'Points' | 'Lines' | 'Circle' | 'Marks';
 
@@ -126,6 +126,7 @@ class Builder {
   removeMarks: string[] = [];
   infos: string[] = [];
   showCentre?: string;
+  measurePx?: number;
 
   constructor(d: SceneData) {
     this.data = d;
@@ -272,6 +273,7 @@ class Builder {
       shapes: this.shapes,
       removeMarks: this.removeMarks,
       showCentre: this.showCentre,
+      measurePx: this.measurePx,
       info: this.infos.join(' '),
     };
   }
@@ -301,32 +303,69 @@ function pointFrom(b: Builder, t: Target, label = true, uniqueMsg?: string): Ref
   }
   return fail('Pick a point.');
 }
-function targetRef(b:Builder,t:Target,label=false):Ref{
+function targetRef(b:Builder,t:Target,nameIfNew=false):Ref{
   if(t.kind==='point')return t.ref;
-  if(t.kind==='circles'||(t.kind==='line'&&t.via))return pointFrom(b,t,true);
-  if(t.kind==='line')return b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(t.k)},label);
-  if(t.kind==='free')return b.addPoint({t:'local',shape:t.shape,x:t.x,y:t.y},label);
-  if(t.kind==='world')return b.addPoint({t:'world',x:t.x,y:t.y},label);
+  if(t.kind==='circles'||(t.kind==='line'&&t.via))return pointFrom(b,t,nameIfNew);
+  if(t.kind==='line'){
+    if(t.k<0.08)return t.a;
+    if(t.k>0.92)return t.b;
+    return b.addPoint({t:'ratio',a:t.a,b:t.b,k:snapK(t.k)},nameIfNew);
+  }
+  const pos=targetScenePos(b.data,t);
+  if(pos){
+    const ex=findExisting(b.world,pos);
+    if(ex)return ex;
+  }
+  if(t.kind==='free')return b.addPoint({t:'local',shape:t.shape,x:t.x,y:t.y},nameIfNew);
+  if(t.kind==='world')return b.addPoint({t:'world',x:t.x,y:t.y},nameIfNew);
   return fail('Pick a point, line, or empty position.');
 }
 const looseTarget = (t: Target) => t.kind === 'world' || t.kind === 'free';
 
 /** A loose click stays a fixed distance from the point it was measured from, so later moves keep the segment. */
+function namedRef(data: SceneData, r: Ref): boolean {
+  if ('s' in r) {
+    const s = data.shapes.find((q) => q.id === r.s);
+    return !!(s?.showVertexLabels && (s.names[r.i] ?? '').trim());
+  }
+  if ('c' in r) {
+    const s = data.shapes.find((q) => q.id === r.c);
+    return !!(s?.center.show && s.center.name.trim());
+  }
+  if ('p' in r) {
+    const p = data.points.find((q) => q.id === r.p);
+    return !!(p && (p.name.trim() || p.showLabel));
+  }
+  return false;
+}
+
+function ensureNamed(b: Builder, r: Ref): Ref {
+  if (namedRef(b.data, r) || !('p' in r)) return r;
+  const p = b.points.find((q) => q.id === r.p) ?? b.data.points.find((q) => q.id === r.p);
+  if (!p || p.name.trim()) return r;
+  const name = nextName(b.data, b.points.map((q) => q.name));
+  p.name = name;
+  p.showLabel = true;
+  p.dot = true;
+  b.data = { ...b.data, points: b.data.points.map((q) => (q.id === p.id ? { ...q, name, showLabel: true, dot: true } : q)) };
+  return r;
+}
+
 function anchorLoose(b: Builder, from: Target, to: Target, o: { dashed?: boolean; arrow?: ConLine['arrow']; weight?: number; force?: boolean }) {
-  const origin = targetRef(b, from, false);
+  const origin = ensureNamed(b, targetRef(b, from, true));
   const A = b.pos(origin);
   const B = targetScenePos(b.data, to) ?? fail('Could not read that location.');
   const dist = Math.hypot(B.x - A.x, B.y - A.y);
   const angle = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI;
   if (!(dist > 1e-6)) fail('The two positions are the same point.');
-  const end = b.addPoint({ t: 'offset', from: origin, angle, dist, plane: 'xy' }, false);
+  const end = b.addPoint({ t: 'offset', from: origin, angle, dist, plane: 'xy' }, true);
   b.addLine(origin, end, o);
 }
 
 function connectEnds(b: Builder, t1: Target, t2: Target, o: { dashed?: boolean; arrow?: ConLine['arrow']; weight?: number; force?: boolean }) {
   if (looseTarget(t2) && pickAttached(b.data, t1)) return anchorLoose(b, t1, t2, o);
   if (looseTarget(t1) && pickAttached(b.data, t2)) return anchorLoose(b, t2, t1, o);
-  b.addLine(targetRef(b, t1, false), targetRef(b, t2, false), o);
+  b.addLine(targetRef(b, t1, true), targetRef(b, t2, true), o);
 }
 
 function pickAttached(data: SceneData, t: Target): boolean {
@@ -486,9 +525,10 @@ export const TOOLS: ToolDef[] = [
     prompts: ['Click on a side or on the circle where the point should go'],
     run: (d, [t]) =>
       run(d, (b) => {
+        if (t.kind === 'point' || addCrossing(b, t)) return;
         if (t.kind === 'circle') {
           b.addPoint({ t: 'circ', shape: t.shape, angle: snapAngle(t.angle) }, true, 'A point already exists there');
-        } else if (!addCrossing(b, t)) {
+        } else {
           const l = L(t);
           b.addPoint({ t: 'ratio', a: l.a, b: l.b, k: snapK(l.k) }, true, 'A point already exists there');
         }
@@ -570,11 +610,10 @@ export const TOOLS: ToolDef[] = [
         let target: Ref;
         if (o.hit) {
           const shape = b.owner(from) ?? b.data.shapes[0]?.id ?? fail('Add a shape first.');
-          target = b.addPoint({ t: 'rayHit', from, angle, shape, plane: o.plane }, true);
+          b.addPoint({ t: 'rayHit', from, angle, shape, plane: o.plane }, true);
         } else {
-          target = b.addPoint({ t: 'offset', from, angle, dist, plane: o.plane }, true);
+          b.addPoint({ t: 'offset', from, angle, dist, plane: o.plane }, true);
         }
-        if (o.connect) b.addLine(from, target, { silent: true });
       }),
   },
   {
@@ -593,6 +632,26 @@ export const TOOLS: ToolDef[] = [
       }
       connectEnds(b, t1, t2, { dashed: o.dashed, arrow: o.arrow });
     }),
+  },
+  {
+    id: 'measure-length',
+    label: 'Measure length',
+    group: 'Lines',
+    tip: 'Click a drawn line, or two points, to read the length. Nothing is added to the figure.',
+    steps: ['pointOrCanvas', 'pointOrCanvas'],
+    prompts: ['Click a line, or the first point', 'Click the second point'],
+    run: (d, picks) =>
+      run(d, (b) => {
+        const from = picks.length === 1 && picks[0].kind === 'line'
+          ? b.pos(picks[0].a)
+          : targetScenePos(d, picks[0]) ?? fail('Could not read that location.');
+        const to = picks.length === 1 && picks[0].kind === 'line'
+          ? b.pos(picks[0].b)
+          : targetScenePos(d, picks[1] ?? fail('Click the second point.')) ?? fail('Could not read that location.');
+        const px = Math.hypot(to.x - from.x, to.y - from.y) * (d.viewScale || 1);
+        if (!(px > 1e-6)) fail('The two positions are the same point.');
+        b.measurePx = px;
+      }),
   },
   {
     id:'arc',
@@ -1058,7 +1117,7 @@ export function stepAccepts(step: StepKind, t: Target): boolean {
     case 'circle':
       return t.kind === 'circle';
     case 'lineOrCircle':
-      return t.kind === 'line' || t.kind === 'circle' || isCrossing(t);
+      return t.kind === 'line' || t.kind === 'circle' || t.kind === 'point' || isCrossing(t);
     case 'lineOrPoint':
       return t.kind==='line'||t.kind==='point'||isCrossing(t);
     case 'pointOrCanvas':
@@ -1087,6 +1146,6 @@ export function stepHint(step: StepKind): string {
   }
 }
 
-export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
+export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve', 'measure-length'];
 /** Line / Force / circular / polyline tiles in Shapes → Lines (not listed again under Constructions). */
-export const SHAPE_LINE_TOOLS = ['segment', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];
+export const SHAPE_LINE_TOOLS = ['segment', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve', 'measure-length'];

@@ -3,7 +3,7 @@ import { captionSize } from './figureLatex';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
 import { QUESTION_PORTRAIT } from './imageFrames';
-import { FONT_PT, STROKE_PT, ptToPx, tiedInk } from './paper';
+import { FONT_PT, STROKE_PT, lockedPaperInk, ptToPx } from './paper';
 import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
 
 const LEGACY_STYLE: StyleSettings = {
@@ -22,7 +22,7 @@ const LEGACY_STYLE: StyleSettings = {
 export const DEFAULT_CANVAS: CanvasSize = { w: QUESTION_PORTRAIT.w, h: QUESTION_PORTRAIT.h };
 
 /** Stroke, dots and arrows are absolute paper sizes. They do not shrink when the canvas changes. */
-export const DEFAULT_STYLE: StyleSettings = tiedInk(LEGACY_STYLE);
+export const DEFAULT_STYLE: StyleSettings = lockedPaperInk(LEGACY_STYLE);
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
 

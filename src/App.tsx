@@ -4,12 +4,12 @@ import { Preview } from './components/Preview';
 import { Sidebar } from './components/Sidebar';
 import { Tooltip } from './components/Tooltip';
 import { exportZip } from './core/exportImage';
-import { CROP_MESSAGE } from './core/crop';
 import type { Lang, MeasureUnit } from './core/types';
 import { useStore } from './core/store';
 import { AUTOSAVE_KEY } from './core/project';
 import { installBatchTracking, loadWorkspaceText, workspaceText, useBatchStore } from './core/batch';
 import { BatchImport, BatchPanel } from './components/BatchPanel';
+import { growRoom } from './core/imageFrames';
 import { TOOL_BY_ID } from './core/tools';
 import { BatchGallery } from './components/BatchGallery';
 import { restoreCustom } from './core/customStore';
@@ -88,10 +88,6 @@ function ExportMenu() {
     setErr('');
     try {
       const s = useStore.getState();
-      if (s.tightenForExport()) {
-        setErr(CROP_MESSAGE);
-        return;
-      }
       const data = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
       const name = s.fileName.trim() || 'figure';
       await exportZip(data, { fileName: name, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, unit: s.unit }, name, ratio);
@@ -249,9 +245,12 @@ export default function App() {
           <div className="editor-controls">
             <button className={`btn ${!tool&&!axesTool?'on':''}`} onClick={()=>useStore.getState().cancelInteraction()} title="Cancel tool and selection (Esc)">Select / move <kbd>Esc</kbd></button>
             <button className={`btn ${repeatTool?'on':''}`} aria-pressed={repeatTool} onClick={()=>useStore.getState().setRepeatTool(!repeatTool)} title="Keep the construction tool active after each completed item">Repeat tool</button>
+            <Tooltip tip={TOOL_BY_ID['measure-length'].tip} side="bottom">
+              <button className={`btn ${tool==='measure-length'?'on':''}`} aria-pressed={tool==='measure-length'} onClick={()=>useStore.getState().setTool(tool==='measure-length'?null:'measure-length')}>Measure length</button>
+            </Tooltip>
           <Tooltip tip="Undo (Ctrl+Z)" side="bottom"><button className="icon-btn" disabled={!canUndo} onClick={undo}>↶</button></Tooltip>
           <Tooltip tip="Redo (Ctrl+Y)" side="bottom"><button className="icon-btn" disabled={!canRedo} onClick={redo}>↷</button></Tooltip>
-          <Tooltip tip="Centre all shapes and fit them to the image" side="bottom"><button className="btn" onClick={fit}>Fit</button></Tooltip>
+          <Tooltip tip="Crop the image on all four sides to the figure, its labels and constructions. Does not reset to the default canvas size." side="bottom"><button className="btn" onClick={fit}>Fit</button></Tooltip>
           <Tooltip tip={lockAll ? 'All labels are locked, so nothing can be dragged by accident. Click to unlock all. (Each shape can also be locked on its own in the right panel.)' : 'Labels can be dragged. Click to lock all of them.'} side="bottom">
             <button className={`btn lock ${lockAll ? 'on' : ''}`} onClick={() => setLockAll(!lockAll)}>{lockAll ? '🔒 Locked' : '🔓 Unlocked'}</button>
           </Tooltip>
@@ -282,7 +281,7 @@ export default function App() {
           {freeLang && (
             <form className="free-grow" onSubmit={(e) => { e.preventDefault(); useStore.getState().growCanvas(growDir, Number(growBy)); }}>
               <span>Add space</span>
-              <input aria-label="Pixels to add" type="number" min={1} max={2000} value={growBy} onChange={(e) => setGrowBy(e.target.value)} />
+              <input aria-label="Pixels to add" type="number" min={1} max={Math.max(1, growRoom(canvas.w, canvas.h, growDir).room)} value={growBy} onChange={(e) => setGrowBy(e.target.value)} />
               <select aria-label="Direction" value={growDir} onChange={(e) => setGrowDir(e.target.value as 'left' | 'right' | 'up' | 'down')}>
                 <option value="right">Right</option>
                 <option value="left">Left</option>

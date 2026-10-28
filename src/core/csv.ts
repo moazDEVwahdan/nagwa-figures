@@ -36,7 +36,7 @@ export function csvRecords(text:string):{line:number;cells:string[]}[]{
   if(quoted)throw new Error(`Row ${start}: missing closing quote.`);
   if(value.length||cells.length||closed)record();return rows;
 }
-/** `baseStyle` (line weight, label size, figure size…) is applied to every generated row so imported images match the current drawing. */
+/** `baseStyle` (line weight, label size…) is applied to every generated row so imported images match the current drawing. */
 export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSettings=DEFAULT_STYLE,baseMin=Math.min(DEFAULT_CANVAS.w,DEFAULT_CANVAS.h)):CsvPreview{
   const rows:CsvRow[]=[],issues:CsvIssue[]=[];
   if(new TextEncoder().encode(text).length>2_000_000)return {rows,issues:[{row:0,message:'CSV exceeds 2 MB.'}]};
@@ -60,7 +60,7 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
       if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}$/.test(name))throw new Error('id: use up to 120 letters, numbers, underscores, hyphens or dots.');
       if(names.has(name.toLowerCase()))throw new Error(`Duplicate image ID: ${name}.`);
       const source=customMatches[0],project=structuredClone(source.project);project.settings.fileName=name;project.scene=cloneScene(source.project.scene);
-      if(fields.canvas_size){const pair=CANVAS_PRESETS[fields.canvas_size];if(!pair)throw new Error('canvas_size: 3:4, 4:3, 1:1, 16:9, mcq-portrait, mcq-landscape or mcq-square.');project.scene.canvas={...pair};}
+      if(fields.canvas_size){const pair=CANVAS_PRESETS[fields.canvas_size];if(!pair)throw new Error('canvas_size: portrait, landscape or square.');project.scene.canvas={...pair};}
       if(!!fields.canvas_width!==!!fields.canvas_height)throw new Error('Supply both canvas_width and canvas_height.');
       if(fields.canvas_width){const canvas={w:number(fields.canvas_width,'canvas_width'),h:number(fields.canvas_height,'canvas_height')};const err=canvasLimitError(canvas.w,canvas.h);if(err)throw new Error(err);project.scene.canvas=canvas;}
       if(fields.canvas_size||fields.canvas_width)project.scene=fitScene(project.scene);
@@ -87,7 +87,7 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
       if(s.solid)for(const guide of g.solid!.guides){s.solid.labels[guide.key].text=formatNumber(guide.length);if(guide.key==='height')s.solid.showHeight=true;else if(guide.key==='radius')s.solid.showRadius=true;else s.solid.showDiagonal=true;}
     }
     let canvas={...DEFAULT_CANVAS};
-    if(fields.canvas_size){const pair=CANVAS_PRESETS[fields.canvas_size];if(!pair)throw new Error('canvas_size: 3:4, 4:3, 1:1, 16:9, mcq-portrait, mcq-landscape or mcq-square.');canvas={...pair};}
+    if(fields.canvas_size){const pair=CANVAS_PRESETS[fields.canvas_size];if(!pair)throw new Error('canvas_size: portrait, landscape or square.');canvas={...pair};}
     if(!!fields.canvas_width!==!!fields.canvas_height)throw new Error('Supply both canvas_width and canvas_height.');
     if(fields.canvas_width){canvas={w:number(fields.canvas_width,'canvas_width'),h:number(fields.canvas_height,'canvas_height')};const err=canvasLimitError(canvas.w,canvas.h);if(err)throw new Error(err);}
     const name=fields.id||`figure_${String(rows.length+1).padStart(3,'0')}`;
@@ -98,4 +98,4 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
   }catch(e){issues.push({row:record.line,message:(e as Error).message});}
   return {rows,issues};
 }
-export const CSV_TEMPLATE='id,shape,canvas_size,canvas_width,canvas_height,params,names,show_dimensions\nfigure_001,quad-square,3:4,,,s=5,A|B|C|D,true\nfigure_002,tri-right,4:3,,,l1=4;l2=3,A|B|C,true\nfigure_003,solid-cuboid,,560,420,width=6;height=4;depth=3,A|B|C|D|E|F|G|H,true\nfigure_004,circle,mcq-square,,,r=3,,false\n';
+export const CSV_TEMPLATE='id,shape,canvas_size,canvas_width,canvas_height,params,names,show_dimensions\nfigure_001,quad-square,portrait,,,s=5,A|B|C|D,true\nfigure_002,tri-right,landscape,,,l1=4;l2=3,A|B|C,true\nfigure_003,solid-cuboid,,250,200,width=6;height=4;depth=3,A|B|C|D|E|F|G|H,true\nfigure_004,circle,square,,,r=3,,false\n';

@@ -16,7 +16,7 @@ import { formatNumber, localizeName, localizeText, pointLabel, toArabicDigits, u
 import { placeShape, type Placed } from '../core/scene';
 import { interiorAngles } from '../core/shapes2d';
 import type { StepKind, Target } from '../core/tools';
-import { forceSnapLocals } from '../core/forceSnaps';
+import { COMPASS_DEG, SIDE_FRACS, forceSnapLocals } from '../core/forceSnaps';
 import { circleCircle, findCircleHits, findCrossings, type PixelCircle, type PixelSegment } from '../core/intersections';
 import type { Lang, Ref, SceneData, ShapeInstance, StyleSettings, Vec } from '../core/types';
 import { allPointRefs, buildWorld, groupExtraPx, ownerOfDef, ownerOfRef, shapeCircle, spatialRef, refKey, toPx } from '../core/world';
@@ -30,12 +30,15 @@ interface Props {
   /** current construction step -> draws click hotspots */
   hot?: StepKind | null;
   picks?: Target[];
+  linkPicks?: boolean;
   angleGuide?: { originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[] } | null;
   lockAll?: boolean;
   /** extra CSS (embedded @font-face when exporting) */
   css?: string;
   className?: string;
   style?: CSSProperties;
+  /** Crop the SVG view to this language's ink (Fit / export). */
+  crop?: { x: number; y: number; w: number; h: number } | null;
 }
 
 const norm = (v: Vec): Vec => {
@@ -53,7 +56,7 @@ export function boundsPx(p: Placed): { x: number; y: number; w: number; h: numbe
   return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
 }
 
-export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId = null, hot = null, picks = [], angleGuide = null, lockAll = false, css, className, style }: Props) {
+export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId = null, hot = null, picks = [], linkPicks = true, angleGuide = null, lockAll = false, css, className, style, crop = null }: Props) {
   const { w, h } = data.canvas;
   const st: StyleSettings = data.style;
   const dotR = st.stroke * DOT_TO_STROKE;
@@ -72,6 +75,22 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const caseOf = (id?: string) => data.shapes.find((s) => s.id === id)?.caseMode ?? 'upper';
 
   const placedAll = data.shapes.map((s) => ({ s, pl: placeShape(s, G, data.canvas) }));
+  let figSpan = 0;
+  for (const { s, pl } of placedAll) {
+    if (s.caption || s.axes) continue;
+    const boxPts = [...pl.pts, ...(pl.boundsPts ?? [])];
+    if (pl.circle) {
+      const { c, r } = pl.circle;
+      boxPts.push({ x: c.x - r, y: c.y - r }, { x: c.x + r, y: c.y + r });
+    }
+    if (!boxPts.length) continue;
+    const xs = boxPts.map((p) => p.x), ys = boxPts.map((p) => p.y);
+    figSpan = Math.max(figSpan, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  }
+  if (!(figSpan > 8)) figSpan = Math.min(w, h);
+  /** Hover halo: smaller on a large figure, larger on a small one. */
+  const hotR = Math.min(9.5, Math.max(4.2, 780 / figSpan));
+  const nearHot = (a: Vec, b: Vec) => Math.hypot(a.x - b.x, a.y - b.y) < Math.max(hotR * 0.85, 3);
 
   /* ---- obstacles for label placement ---- */
   const obs: Obstacles = { segs: [], circles: [] };
@@ -124,9 +143,8 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   const taken: Box[] = [];
   /** place a label and remember its box so later labels keep clear of it */
   const place = (anchor: Vec, outward: Vec, w: number, hh: number): Vec => {
-    const h = lang === 'ar' ? hh * 1.3 : hh;
-    const c = placeLabel(anchor, outward, w, h, obs, taken, lang === 'ar' ? 19 : 9);
-    taken.push({ c, w, h });
+    const c = placeLabel(anchor, outward, w, hh, obs, taken, 9);
+    taken.push({ c, w, h: hh });
     return c;
   };
   const bodies: React.JSX.Element[] = [];
@@ -507,6 +525,18 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   if (interactive && hot) {
     const wantLines = hot === 'line' || hot === 'lineOrCircle'||hot==='lineOrPoint'||hot==='pointOrCanvas';
     const wantCircles = hot === 'circle' || hot === 'lineOrCircle';
+    const wantPoints = hot === 'point'||hot==='lineOrPoint'||hot==='pointOrCanvas'||hot==='canvas'||hot==='lineOrCircle';
+    const occupied: Vec[] = [];
+    const isTaken = (p: Vec) => occupied.some((q) => nearHot(p, q));
+    const pin = (key: string, p: Vec, extra: Record<string, string>) => {
+      occupied.push(p);
+      hots.push(
+        <g key={key}>
+          <circle className={`hot hot-pt${extra['data-hot'] === 'snap' ? ' hot-snap' : ''}`} cx={p.x} cy={p.y} r={hotR} {...extra} />
+          <circle cx={p.x} cy={p.y} r={Math.max(1.3, hotR * 0.26)} fill="#4f6bed" pointerEvents="none" />
+        </g>,
+      );
+    };
     if (wantLines) {
       for (const { s, pl } of placedAll) {
         if(s.axes) continue;
@@ -542,15 +572,61 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
         }
       }
     }
-    if (hot === 'point'||hot==='lineOrPoint'||hot==='pointOrCanvas'||hot==='canvas') {
+    if (wantPoints) {
       for (const r of allPointRefs(data)) {
+        if (hot === 'lineOrCircle' && 'c' in r) continue;
         const p = P(r);
-        if (p) hots.push(<circle key={`hp${refKey(r)}`} className="hot hot-pt" cx={p.x} cy={p.y} r={17} data-hot="p" data-ref={JSON.stringify(r)} />);
+        if (!p || isTaken(p)) continue;
+        pin(`hp${refKey(r)}`, p, { 'data-hot': 'p', 'data-ref': JSON.stringify(r) });
       }
+    }
+    if (wantLines) {
+      const fracOn = (key: string, a: Vec, b: Vec, ra: Ref, rb: Ref) => {
+        for (const k of SIDE_FRACS) {
+          const p = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+          if (isTaken(p)) continue;
+          pin(`${key}-${k}`, p, { 'data-hot': 'l', 'data-a': JSON.stringify(ra), 'data-b': JSON.stringify(rb), 'data-k': String(k) });
+        }
+      };
+      for (const { s, pl } of placedAll) {
+        if (s.axes) continue;
+        if (pl.geo.solid) {
+          pl.geo.solid.edges.forEach((e, i) => {
+            if (e.hidden && s.solid?.showHidden === false) return;
+            fracOn(`hf${s.id}${i}`, pl.pts[e.a], pl.pts[e.b], { s: s.id, i: e.a }, { s: s.id, i: e.b });
+          });
+          continue;
+        }
+        if (pl.circle && pl.pts.length < 2) continue;
+        const last = pl.geo.open || pl.pts.length < 3 ? pl.pts.length - 1 : pl.pts.length;
+        for (let i = 0; i < last; i++) {
+          const j = (i + 1) % pl.pts.length;
+          fracOn(`hf${s.id}${i}`, pl.pts[i], pl.pts[j], { s: s.id, i }, { s: s.id, i: j });
+        }
+      }
+      for (const { l, a, b } of conLines) fracOn(`hfl${l.id}`, a, b, l.a, l.b);
+    }
+    if (wantCircles) {
+      for (const { s, pl } of placedAll) {
+        if (s.axes || !pl.circle) continue;
+        const geo = pl.geo.circle;
+        if (!geo) continue;
+        const cx = geo.cx ?? 0, cy = geo.cy ?? 0;
+        for (const deg of COMPASS_DEG) {
+          const t = (deg * Math.PI) / 180;
+          const loc = { x: cx + Math.cos(t) * geo.r, y: cy + Math.sin(t) * geo.r };
+          const p = toPx(data, toUnits(s, loc));
+          if (isTaken(p)) continue;
+          pin(`hr${s.id}-${deg}`, p, { 'data-hot': 'c', 'data-shape': s.id, 'data-angle': String(deg) });
+        }
+      }
+    }
+    if (hot === 'point'||hot==='lineOrPoint'||hot==='pointOrCanvas'||hot==='canvas') {
       for (const { s } of placedAll) {
         for (const loc of forceSnapLocals(s)) {
           const p = toPx(data, toUnits(s, loc));
-          hots.push(<circle key={`hs${s.id}-${loc.x.toFixed(3)}-${loc.y.toFixed(3)}`} className="hot hot-pt hot-snap" cx={p.x} cy={p.y} r={15} data-hot="snap" data-shape={s.id} data-x={loc.x} data-y={loc.y} />);
+          if (isTaken(p)) continue;
+          pin(`hs${s.id}-${loc.x.toFixed(3)}-${loc.y.toFixed(3)}`, p, { 'data-hot': 'snap', 'data-shape': s.id, 'data-x': String(loc.x), 'data-y': String(loc.y) });
         }
       }
     }
@@ -580,8 +656,8 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       if (crossMarks.length >= 80 || nearAny(at)) return;
       seen.push(at);
       crossMarks.push(<g key={key}>
-        <circle className="x-mark" cx={at.x} cy={at.y} r={8 * ui} {...attrs} />
-        <circle cx={at.x} cy={at.y} r={2.4 * ui} fill="#4f6bed" />
+        <circle className="hot hot-pt" cx={at.x} cy={at.y} r={hotR} {...attrs} />
+        <circle cx={at.x} cy={at.y} r={Math.max(1.3, hotR * 0.26)} fill="#4f6bed" pointerEvents="none" />
       </g>);
     };
     for (const c of findCrossings(segs, existing, tol)) {
@@ -620,7 +696,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       if (!p) return;
       pickMarks.push(<circle key={`pk${i}`} cx={p.x} cy={p.y} r={6 * ui} fill="#4f6bed" stroke="none" pointerEvents="none" />);
       const q = pickPts[i - 1];
-      if (q) pickMarks.push(<line key={`pks${i}`} x1={q.x} y1={q.y} x2={p.x} y2={p.y} stroke="#4f6bed" strokeWidth={st.stroke} pointerEvents="none" />);
+      if (linkPicks && q) pickMarks.push(<line key={`pks${i}`} x1={q.x} y1={q.y} x2={p.x} y2={p.y} stroke="#4f6bed" strokeWidth={st.stroke} pointerEvents="none" />);
     });
     picks.forEach((t, i) => {
       if (t.kind !== 'line') return;
@@ -667,7 +743,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
   }
 
   return (
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox={`0 0 ${w} ${h}`} {...(interactive ? {} : { width: w, height: h })} className={className} style={{ ...style, ['--ui' as string]: ui }} data-lang={lang}>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox={crop ? `${crop.x} ${crop.y} ${crop.w} ${crop.h}` : `0 0 ${w} ${h}`} {...(interactive ? {} : { width: crop?.w ?? w, height: crop?.h ?? h })} className={className} style={{ ...style, ['--ui' as string]: ui }} data-lang={lang}>
       {css ? <style dangerouslySetInnerHTML={{ __html: css }} /> : null}
       <rect width={w} height={h} fill="#fff" />
       {bodies}

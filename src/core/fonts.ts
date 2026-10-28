@@ -28,8 +28,8 @@ const FACES = [
   { family: 'STIX2Text', url: stix2, style: 'normal' },
 ];
 
-export const FONT_AR = "'FigArabic','FigSerif',serif";
-export const FONT_EN = "'FigSerif',serif";
+export const FONT_AR = "'Droid Arabic Naskh','FigArabic',serif";
+export const FONT_EN = "'STIX Two Text','FigSerif',serif";
 export const FONT_ALEF = 'KaTeX_Main';
 export const ALEF_GLYPH = 'ا';
 

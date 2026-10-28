@@ -35,6 +35,12 @@ export function tiedInk(style: StyleSettings, stroke = style.stroke): StyleSetti
   };
 }
 
+/** Line weight and label size stay on paper values until the sliders are reopened. */
+export function lockedPaperInk(style: StyleSettings): StyleSettings {
+  const stroke = ptToPx(STROKE_PT);
+  return tiedInk({ ...style, stroke, fontSize: ptToPx(FONT_PT) }, stroke);
+}
+
 const trim = (n: number) => {
   const s = (Math.round(n * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
   return s === '-0' ? '0' : s;

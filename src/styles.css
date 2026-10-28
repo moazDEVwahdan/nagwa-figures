@@ -166,12 +166,12 @@ button:disabled { opacity: 0.45; cursor: default; }
 .rotate-handle { cursor: grab; }
 .rotate-handle:active { cursor: grabbing; }
 .sidebar label span small.unit { color: var(--muted); font-weight: 500; margin-inline-start: 4px; }
-.hot { fill: none; stroke: transparent; stroke-width: calc(22 * var(--ui, 1)); pointer-events: stroke; cursor: crosshair; }
+.hot { fill: none; stroke: transparent; stroke-width: calc(12 * var(--ui, 1)); pointer-events: stroke; cursor: crosshair; }
 .hot-ring { fill: none; }
 .hot-pt { fill: transparent; stroke: none; pointer-events: all; }
 .hot:hover { stroke: rgba(79, 107, 237, 0.35); }
-.hot-pt:hover { fill: rgba(79, 107, 237, 0.35); stroke: none; }
-.hot-snap:hover { fill: rgba(79, 107, 237, 0.45); }
+.hot-pt:hover { fill: rgba(79, 107, 237, 0.32); stroke: none; }
+.hot-snap:hover { fill: rgba(79, 107, 237, 0.4); }
 .cons { display: grid; gap: 8px; min-width: 0; }
 .con-row {
   display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
@@ -250,6 +250,8 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
 .slider { display: block; margin-bottom: 12px; }
 .slider span { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .slider input { width: 100%; accent-color: var(--accent); }
+.slider.locked { opacity: 0.72; }
+.slider.locked input { cursor: not-allowed; }
 .check { display: flex; align-items: center; gap: 7px; margin: 6px 0; font-size: 12.5px; }
 .check.tiny { margin: 0; font-size: 11.5px; color: var(--muted); }
 .check input { accent-color: var(--accent); }
@@ -268,8 +270,9 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
 .free-grow input { width: 88px; }
 .free-grow select { width: auto; }
 .len-readout {
-  position: absolute; z-index: 4; pointer-events: none; background: #111; color: #fff;
-  font-size: 12px; line-height: 1.3; padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+  margin-inline-start: auto; pointer-events: none; background: #111; color: #fff;
+  font-size: 12px; line-height: 1.3; padding: 3px 8px; border-radius: 6px; white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .frame {
   position: relative; background: #fff; border-radius: 2px; border: 2px solid #000; box-shadow: none; touch-action: none; user-select: none; overflow: hidden;
@@ -503,7 +506,7 @@ kbd { font:9px Inter,sans-serif; opacity:.65; margin-left:4px; }
 .axes-panel .con-row{display:flex;gap:6px;align-items:center}.axis-item .con-row .mini{flex:1;margin-left:0;padding:6px 8px}.axis-coordinates input{padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--panel-2);color:var(--text);font:inherit}.axis-coordinates input:focus{outline:2px solid var(--accent)}
 .equation-row .mini{flex:1;margin-left:0;text-align:left;overflow-wrap:anywhere}.equation-row{align-items:center}
 
-.x-marks,.x-marks *{pointer-events:none}.x-mark{fill:#fff;stroke:#4f6bed;stroke-width:calc(2 * var(--ui, 1))}
+.x-marks{pointer-events:none}.x-marks .hot-pt{pointer-events:all}
 
 #figure-mathlive-host{position:fixed;left:-10000px;top:0;font-size:48px;pointer-events:none;}
 math-field.figure-math{display:inline-block;border:0;outline:0;min-width:0;padding:0;margin:0;background:transparent;direction:ltr !important;unicode-bidi:isolate !important;text-align:left !important;font-size:48px;}

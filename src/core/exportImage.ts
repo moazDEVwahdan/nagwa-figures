@@ -1,3 +1,4 @@
+import { cropScene } from './crop';
 import { zipSync, strToU8 } from 'fflate';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createElement } from 'react';
@@ -53,10 +54,11 @@ export type ExportFormat = 'png' | 'svg';
 /** PNG, SVG and TikZ for one language, plus the shared stamps. */
 export async function figureFiles(data: SceneData, lang: Lang, name: string, ratio: number): Promise<Record<string, Uint8Array>> {
   const files: Record<string, Uint8Array> = {};
-  const svg = await buildSvg(data, lang);
+  const scene = cropScene(data, lang).scene;
+  const svg = await buildSvg(scene, lang);
   files[`${name}_${lang}.svg`] = strToU8(svg);
-  files[`${name}_${lang}.png`] = new Uint8Array(await (await svgToPng(svg, data.canvas.w, data.canvas.h, ratio)).arrayBuffer());
-  const tikz = buildTikz(data, lang);
+  files[`${name}_${lang}.png`] = new Uint8Array(await (await svgToPng(svg, scene.canvas.w, scene.canvas.h, ratio)).arrayBuffer());
+  const tikz = buildTikz(scene, lang);
   files[`${name}_${lang}.tex`] = strToU8(tikz.tex);
   for (const [path, bytes] of Object.entries(tikz.files)) files[path] = bytes;
   return files;

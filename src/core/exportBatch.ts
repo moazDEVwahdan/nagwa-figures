@@ -1,6 +1,5 @@
 import { zipSync, strToU8 } from 'fflate';
 import { batchExportNames, useBatchStore, workspaceText } from './batch';
-import { CROP_MESSAGE, cropScene } from './crop';
 import { figureFiles, download } from './exportImage';
 import { documentFor } from './project';
 import { useStore } from './store';
@@ -9,22 +8,13 @@ import type { Lang } from './types';
 export async function exportBatchZip(ratio: number, onProgress: (done: number, total: number, name: string) => void, signal: AbortSignal) {
   const b = useBatchStore.getState();
   const live = useStore.getState();
-  let changed = false;
-  let first = -1;
-  const cropped = b.rows.map((r, i) => {
-    const source = b.enabled && i === b.active
-      ? { canvas: live.canvas, shapes: live.shapes, points: live.points, lines: live.lines, marks: live.marks, style: live.style, viewScale: live.viewScale }
-      : r.project.scene;
-    const next = cropScene(source);
-    if (next.changed && first < 0) { changed = true; first = i; }
-    else if (next.changed) changed = true;
-    return { ...r, project: { ...r.project, scene: next.scene } };
-  });
-  if (changed) {
-    const row = cropped[first];
-    useBatchStore.setState({ rows: cropped, active: first, enabled: true });
-    live.loadProject(row.project.scene, row.project.settings);
-    throw new Error(CROP_MESSAGE);
+  if (b.enabled) {
+    const row = b.rows[b.active];
+    if (row) useBatchStore.setState({
+      rows: b.rows.map((r, i) => i === b.active
+        ? { ...r, project: { ...r.project, scene: { canvas: live.canvas, shapes: live.shapes, points: live.points, lines: live.lines, marks: live.marks, style: live.style, viewScale: live.viewScale } } }
+        : r),
+    });
   }
   const rows = batchExportNames(), workspace = workspaceText(), files: Record<string, Uint8Array> = {};
   let bytes = 0;

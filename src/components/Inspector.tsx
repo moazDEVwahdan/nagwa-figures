@@ -70,7 +70,8 @@ function ConstructionList() {
   const shapes = useStore((s) => s.shapes);
   const style = useStore((s) => s.style);
   const { patchPoint, patchLine, patchMark, removePoint, removeLine, removeMark, clearConstructions, clearPoints, clearLines, clearMarks } = useStore.getState();
-  if (!points.length && !lines.length && !marks.length) return null;
+  const listedPoints = points.filter((p) => p.name.trim() || p.showLabel || p.dot);
+  if (!listedPoints.length && !lines.length && !marks.length) return null;
   const st = useStore.getState();
   const data = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
   const nm = (r: Parameters<typeof refName>[1]) => refName(data, r);
@@ -95,7 +96,7 @@ function ConstructionList() {
           <button className="mini danger" style={{ marginLeft: 'auto' }} onClick={clearConstructions}>Remove all</button>
         </Tooltip>
       </div>
-      {points.length > 0 && (
+      {listedPoints.length > 0 && (
         <>
           <div className="group-title">
             Points
@@ -106,7 +107,7 @@ function ConstructionList() {
             </span>
           </div>
           <div className="cons">
-            {points.map((p) => {
+            {listedPoints.map((p) => {
               const own = shapes.find((s) => s.id === ownerOfDef(data, p.def));
               const caseMode = own?.caseMode ?? 'upper';
               const arabic = shownArabicName(p.name, p.nameAr, caseMode, style);

@@ -16,7 +16,7 @@ export function BatchImport(){
     <button className="btn" onClick={()=>setOpen(true)}>CSV batch</button>
     {open&&<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
       <div className="batch-heading"><h2>Import images from CSV</h2><button className="btn" onClick={()=>setOpen(false)}>Close</button></div>
-      <p>One row per image. Import creates editable 2D/3D figures; review and complete each image using the existing tools. Up to 200 images, 2 MB. New images use the current drawing's Line weight, Label size and Figure size.</p>
+      <p>One row per image. Import creates editable 2D/3D figures; review and complete each image using the existing tools. Up to 200 images, 2 MB. New images use the current drawing's Line weight and Label size.</p>
       <div className="batch-actions">
         <button className="btn" onClick={()=>input.current?.click()}>Choose CSV file</button>
         <button className="btn" onClick={()=>download(new Blob(['\uFEFF'+CSV_TEMPLATE],{type:'text/csv;charset=utf-8'}),'figure-template.csv')}>Download CSV template</button>
@@ -35,7 +35,7 @@ export function BatchImport(){
       <details className="csv-help"><summary>Columns and supported shapes</summary>
         <p>Saved custom figures: use <b>custom:Name</b> or their exact name in shape. Import their collection first. Custom rows accept id and canvas size columns; geometry and labels come from the saved figure.</p>
         <p><b>shape</b> is required. <b>id</b> sets the output name. Blank optional cells use defaults.</p>
-        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: 3:4 (270×360), 4:3 (560×420), 1:1 (360×360), 16:9 (560×315), mcq-portrait (400×320), mcq-landscape (320×400), mcq-square (320×320). <b>canvas_width</b> and <b>canvas_height</b>: both required. Question images stay within 360px portrait height, 560px landscape width, or 360px square. An MCQ choice limits one side to 320px.</p>
+        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: portrait (200×250), landscape (250×200), square (200×200). <b>canvas_width</b> and <b>canvas_height</b>: both required. Portrait at most 350×360, landscape at most 360×350, square at most 360×360.</p>
         <p><b>names</b>: English vertex names separated by |; Arabic names are generated automatically. <b>rotation</b>: degrees. <b>scale</b>: percent (10–1000). <b>show_dimensions</b>: true/false. <b>case_mode</b>: upper/lower. <b>center_name</b>: circle/solid centre name.</p>
         <p>Numbers can use English or Arabic digits. Files may use comma, semicolon or tab separators. Each row starts with one shape; add other shapes and constructions during review.</p>
         <table className="csv-table"><thead><tr><th>Shape ID</th><th>Name</th><th>Parameters (defaults)</th></tr></thead><tbody>{SHAPE_DEFS.filter(d=>!d.hidden).map(d=><tr key={d.id}><td>{d.id}</td><td>{d.label}</td><td>{d.params.map(p=>`${p.key}=${p.def}`).join('; ')}</td></tr>)}</tbody></table>

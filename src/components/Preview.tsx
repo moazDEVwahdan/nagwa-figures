@@ -6,7 +6,7 @@ import { fromUnits, geometryOf, toUnits, placeShape } from '../core/scene';
 import { useStore } from '../core/store';
 import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, stepAccepts, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
-import { buildWorld, fromPx, toPx } from '../core/world';
+import { buildWorld, findExisting, fromPx, toPx } from '../core/world';
 import { displayLength } from '../core/paper';
 import { SceneSvg } from './SceneSvg';
 import { circularPoint, unprojectPlane } from '../core/spatial';
@@ -22,7 +22,7 @@ type Drag =
 
 const DRAG_THRESHOLD_PX = 5; // screen pixels the pointer must travel before anything moves
 
-const INTERSECTION_PX = 18;
+const INTERSECTION_PX = 12;
 
 function markTarget(el: Element): Target | null {
   const kind = el.getAttribute('data-xmark');
@@ -47,6 +47,24 @@ function markTarget(el: Element): Target | null {
     return c && d ? { kind: 'line', a, b, k, via: { a: c, b: d } } : null;
   }
   return null;
+}
+
+function nearestHotPoint(root: HTMLElement | null, p: Vec): Vec | null {
+  const svg = root?.querySelector('svg');
+  if (!svg) return null;
+  let bestD = Infinity;
+  let best: Vec | null = null;
+  const consider = (el: Element) => {
+    const x = Number(el.getAttribute('cx')), y = Number(el.getAttribute('cy'));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d <= INTERSECTION_PX && d < bestD) {
+      bestD = d;
+      best = { x, y };
+    }
+  };
+  for (const el of svg.querySelectorAll('.hot-pt, [data-xmark]')) consider(el);
+  return best;
 }
 
 function nearestMark(root: HTMLElement | null, p: Vec): { d: number; el: Element; target: Target } | null {
@@ -85,6 +103,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
   const tool = useStore((s) => s.tool);
   const axesTool = useStore(s=>s.axesTool);
   const picks = useStore((s) => s.picks);
+  const crop = useStore((s) => s.langView?.[lang] ?? null);
 
   const cell = useRef<HTMLDivElement>(null);
   const svgWrap = useRef<HTMLDivElement>(null);
@@ -103,12 +122,13 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     if (!el) return;
     const ro = new ResizeObserver(() => {
       const margin = zoom > 1 ? 48 : 8;
-      const k = Math.min((el.clientWidth - margin) / canvas.w, (el.clientHeight - margin) / canvas.h);
-      setBox({ w: Math.max(80, canvas.w * k * zoom), h: Math.max(80, canvas.h * k * zoom) });
+      const cw = crop?.w ?? canvas.w, ch = crop?.h ?? canvas.h;
+      const k = Math.min((el.clientWidth - margin) / cw, (el.clientHeight - margin) / ch);
+      setBox({ w: Math.max(80, cw * k * zoom), h: Math.max(80, ch * k * zoom) });
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [canvas.w, canvas.h, zoom]);
+  }, [canvas.w, canvas.h, zoom, crop?.w, crop?.h]);
 
   const toSvg = (e: React.PointerEvent | React.MouseEvent): Vec => {
     const svg = svgWrap.current!.querySelector('svg')!;
@@ -176,6 +196,8 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       const pa = a && P(a);
       const pb = b && P(b);
       if (!a || !b || !pa || !pb) return null;
+      const stored = Number(hotEl.getAttribute('data-k'));
+      if (Number.isFinite(stored)) return { kind: 'line', a, b, k: stored };
       const ab = { x: pb.x - pa.x, y: pb.y - pa.y };
       const k = ((p.x - pa.x) * ab.x + (p.y - pa.y) * ab.y) / (ab.x * ab.x + ab.y * ab.y || 1);
       return { kind: 'line', a, b, k: Math.max(0, Math.min(1, k)) };
@@ -183,8 +205,12 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     if (hotEl && kind === 'snap') {
       const shape = hotEl.getAttribute('data-shape') ?? '';
       const x = Number(hotEl.getAttribute('data-x')), y = Number(hotEl.getAttribute('data-y'));
-      if (!shape || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-      return { kind: 'point', ref: st.ensureLocalPoint(shape, x, y) };
+      const s = st.shapes.find((q) => q.id === shape);
+      if (!s || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+      const scene = toUnits(s, { x, y });
+      const existing = findExisting(world, scene);
+      if (existing) return { kind: 'point', ref: existing };
+      return { kind: 'free', shape: s.id, x, y };
     }
     if (hotEl && kind === 'c') {
       const s = st.shapes.find((x) => x.id === hotEl.getAttribute('data-shape'));
@@ -292,7 +318,6 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
 
   const hover = useRef<Vec | null>(null);
   const [guide, setGuide] = useState<{ originPx: Vec; tipPx: Vec; rays: { angle: number; tip: Vec }[]; readout: string } | null>(null);
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const refreshGuide = useCallback((shift: boolean) => {
     const st = useStore.getState();
     const p = hover.current;
@@ -304,12 +329,17 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     if (!origin) { setGuide(null); return; }
     const originPx = toPx(data, origin);
     const readoutFor = (tip: Vec) => displayLength(Math.hypot(tip.x - originPx.x, tip.y - originPx.y), st.unit, lang);
+    const highlighted = nearestHotPoint(svgWrap.current, p);
+    if (highlighted) {
+      setGuide({ originPx, tipPx: highlighted, rays: [], readout: readoutFor(highlighted) });
+      return;
+    }
     if (shift && snapTools) {
       const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, last));
       setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays, readout: readoutFor(g.tipPx) });
       return;
     }
-    const open = !!TOOL_BY_ID[st.tool]?.openEnded || st.picks.length === 1;
+    const open = !!TOOL_BY_ID[st.tool]?.openEnded || st.picks.length === 1 || st.tool === 'measure-length';
     if (!open) { setGuide(null); return; }
     setGuide({ originPx, tipPx: p, rays: [], readout: readoutFor(p) });
   }, [lang]);
@@ -322,8 +352,6 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
 
   const onMove = (e: React.PointerEvent) => {
     hover.current = toSvg(e);
-    const frame = svgWrap.current?.getBoundingClientRect();
-    setCursor(frame ? { x: e.clientX - frame.left, y: e.clientY - frame.top } : null);
     refreshGuide(e.shiftKey);
     const d = drag.current;
     if (!d || e.pointerId!==d.pointerId) return;
@@ -396,6 +424,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       <div className="preview-title">
         <span className={`badge badge-${lang}`}>{lang.toUpperCase()}</span>
         {title}
+        {guide && <span className="len-readout">{guide.readout}</span>}
       </div>
       <div className={`preview-cell${zoom > 1 ? ' free' : ''}`} ref={cell}>
         <div
@@ -409,8 +438,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
           onLostPointerCapture={onUp}
           onDoubleClick={onDouble}
         >
-          <SceneSvg axesTool={axesTool} data={data} lang={lang} interactive selectedId={selectedId} hot={step} picks={picks} angleGuide={guide} lockAll={lockAll} className="scene-svg" />
-          {guide && cursor && <div className="len-readout" style={{ left: cursor.x + 16, top: cursor.y + 16 }}>{guide.readout}</div>}
+          <SceneSvg axesTool={axesTool} data={data} lang={lang} interactive selectedId={selectedId} hot={step} picks={picks} linkPicks={tool !== 'rel-point'} angleGuide={tool === 'rel-point' ? null : guide} lockAll={lockAll} className="scene-svg" crop={crop} />
           {shapes.length === 0 && <div className="empty-hint">Pick a shape from the left panel</div>}
         </div>
       </div>

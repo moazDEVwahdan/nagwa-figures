@@ -5,8 +5,9 @@ import { localAnchors } from './anchors';
 import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeOnTop, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
 import type { AnchorKey, DrawingKit, Lang, MeasureUnit, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
-import { tiedInk } from './paper';
-import { cropScene } from './crop';
+import { displayLength, lockedPaperInk } from './paper';
+import { fitCanvasToInk } from './crop';
+import { growRoom } from './imageFrames';
 import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
 
 type Snapshot = SceneData;
@@ -45,8 +46,8 @@ interface Store extends SceneData {
   loadProject: (scene: SceneData, settings: ProjectSettings) => void;
   /** Grow the canvas on one side without moving the ink. */
   growCanvas: (dir: 'left' | 'right' | 'up' | 'down', amount: number) => void;
-  /** Crop to the ink. Returns true when the export must wait for another try. */
-  tightenForExport: () => boolean;
+  /** Per-language crop applied by Fit; Arabic and English can differ because their labels differ. */
+  langView: Partial<Record<Lang, { x: number; y: number; w: number; h: number }>> | null;
   tool: string | null;
   axesTool:AxesTool|null;
   repeatTool: boolean;
@@ -161,11 +162,12 @@ export const useStore = create<Store>((set, get) => {
       set({ picks: [], notice: notice('error', res.error) });
       return;
     }
-    push();
+    const added = res.shapes ?? [];
+    const changed = !!(res.points.length || res.lines.length || res.marks.length || res.removeMarks.length || added.length || res.showCentre);
+    if (changed) push();
     const d = data();
     let shapes = d.shapes;
     if (res.showCentre) shapes = shapes.map((s) => (s.id === res.showCentre ? { ...s, center: { ...s.center, show: true } } : s));
-    const added = res.shapes ?? [];
     const next = {
       ...d,
       shapes: [...shapes, ...added],
@@ -173,12 +175,14 @@ export const useStore = create<Store>((set, get) => {
       lines: [...d.lines, ...res.lines],
       marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
     };
+    const keepTool = st.repeatTool || res.measurePx != null;
+    const measured = res.measurePx != null ? `Length: ${displayLength(res.measurePx, st.unit, 'en')}` : null;
     set({
-      ...next,
+      ...(changed ? next : {}),
       selectedId: added[added.length - 1]?.id ?? get().selectedId,
       picks: [],
-      tool: st.repeatTool ? st.tool : null,
-      notice: notice('info', res.info ? res.info : `${tool.label}: done.${st.repeatTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
+      tool: keepTool ? st.tool : null,
+      notice: notice('info', measured ?? (res.info ? res.info : `${tool.label}: done.${keepTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`)),
     });
   };
 
@@ -200,7 +204,7 @@ export const useStore = create<Store>((set, get) => {
     setSeparateLabels: (separateLabels) => set({ separateLabels }),
     loadProject: (scene, settings) => {
       push();
-      set({ ...scene, ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null, textComposer: null });
+      set({ ...scene, style: lockedPaperInk(scene.style), ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null, textComposer: null, langView: null });
     },
     moveLabel: (kind, id, key, lang, delta) => {
       const langs: Lang[] = get().separateLabels ? [lang] : ["ar", "en"];
@@ -237,11 +241,12 @@ export const useStore = create<Store>((set, get) => {
     toolOpts: DEFAULT_OPTS,
     picks: [],
     notice: null,
+    langView: null,
 
     insertScene: (scene) => {
       const next=appendScene(data(),scene);
       push();
-      set({...next,selectedId:next.shapes[next.shapes.length-1]?.id??null,tool:null,axesTool:null,picks:[]});
+      set({...next,selectedId:next.shapes[next.shapes.length-1]?.id??null,tool:null,axesTool:null,picks:[],langView:null});
     },
     addShape: (defId) => {
       push();
@@ -249,8 +254,8 @@ export const useStore = create<Store>((set, get) => {
       const fresh = placeOnTop(d.shapes, newShape(defId));
       if (!d.shapes.length) {
         const next = fitScene({ ...d, shapes: [fresh] });
-        set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
-      } else set({ shapes: [...d.shapes, fresh], selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
+        set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [], langView: null });
+      } else set({ shapes: [...d.shapes, fresh], selectedId: fresh.id, tool: null, axesTool:null, picks: [], langView: null });
     },
     addSymbol: (symbol) => {
       push();
@@ -357,13 +362,12 @@ export const useStore = create<Store>((set, get) => {
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {
       push();
-      set(fitScene({ ...data(), canvas }));
+      set({ ...fitScene({ ...data(), canvas }), langView: null });
     },
     setStyle: (patch) => {
       push();
       const d = data();
-      const merged = { ...d.style, ...patch };
-      const style = patch.stroke !== undefined ? tiedInk(merged, patch.stroke) : merged;
+      const style = lockedPaperInk({ ...d.style, ...patch });
       set(patch.fill !== undefined ? fitScene({ ...d, style }) : { style });
     },
     growCanvas: (dir, amount) => {
@@ -373,15 +377,22 @@ export const useStore = create<Store>((set, get) => {
         return;
       }
       const d = data();
+      const { room, max, axis } = growRoom(d.canvas.w, d.canvas.h, dir);
+      if (room <= 0) {
+        set({ notice: notice('error', `This ${axis} is already at the maximum (${max} px).`) });
+        return;
+      }
+      if (n > room) {
+        set({ notice: notice('error', `The most you can add is ${room} px (maximum ${max} px ${axis}).`) });
+        return;
+      }
       const vs = d.viewScale || 1;
       let w = d.canvas.w, h = d.canvas.h, deltaSx = 0, deltaSy = 0;
       if (dir === 'left' || dir === 'right') {
-        if (w + n > 4000) { set({ notice: notice('error', 'Width cannot pass 4000 px.') }); return; }
         const w2 = w + n;
         deltaSx = (dir === 'right' ? w / 2 - w2 / 2 : w / 2 + n - w2 / 2) / vs;
         w = w2;
       } else {
-        if (h + n > 4000) { set({ notice: notice('error', 'Height cannot pass 4000 px.') }); return; }
         const h2 = h + n;
         deltaSy = (dir === 'down' ? n / 2 : -n / 2) / vs;
         h = h2;
@@ -391,34 +402,28 @@ export const useStore = create<Store>((set, get) => {
         canvas: { w, h },
         shapes: d.shapes.map((s) => ({ ...s, offset: { x: s.offset.x + deltaSx, y: s.offset.y + deltaSy } })),
         points: d.points.map((p) => p.def.t === 'world' ? { ...p, def: { ...p.def, x: p.def.x + deltaSx, y: p.def.y + deltaSy } } : p),
+        langView: null,
       });
-    },
-    tightenForExport: () => {
-      const next = cropScene(data());
-      if (!next.changed) return false;
-      push();
-      set(next.scene);
-      return true;
     },
     fit: () => {
       push();
-      set(fitScene(data()));
+      set({ ...fitCanvasToInk(data()), langView: null });
     },
     undo: () => {
       const { past, future } = get();
       if (!past.length) return;
       const prev = past[past.length - 1];
-      set({ ...prev, axesTool:null, past: past.slice(0, -1), future: [snap(data()), ...future], picks: [] });
+      set({ ...prev, axesTool:null, past: past.slice(0, -1), future: [snap(data()), ...future], picks: [], langView: null });
     },
     redo: () => {
       const { past, future } = get();
       if (!future.length) return;
       const nxt = future[0];
-      set({ ...nxt, axesTool:null, past: [...past, snap(data())], future: future.slice(1), picks: [] });
+      set({ ...nxt, axesTool:null, past: [...past, snap(data())], future: future.slice(1), picks: [], langView: null });
     },
     clearAll: () => {
       push();
-      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [], textComposer: null });
+      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [], textComposer: null, langView: null });
     },
     setTheme: (theme) => set({ theme }),
     setFileName: (fileName) => set({ fileName }),
@@ -482,6 +487,10 @@ export const useStore = create<Store>((set, get) => {
         return;
       }
       const picks = [...st.picks, t];
+      if (tool.id === 'measure-length' && !st.picks.length && t.kind === 'line' && !t.via) {
+        commitTool([t]);
+        return;
+      }
       if (tool.openEnded || picks.length < tool.steps.length) {
         set({ picks, notice: notice('info', tool.prompts[Math.min(picks.length, tool.prompts.length - 1)] ?? (tool.openEnded ? 'Click the next point, or press Enter to finish.' : stepHint(tool.steps[Math.min(picks.length, tool.steps.length - 1)]))) });
         return;

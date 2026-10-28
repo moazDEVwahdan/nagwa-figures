@@ -5,7 +5,8 @@ import { SymbolsPanel } from './SymbolsPanel';
 import { ClipsPanel } from './ClipsPanel';
 import { TextsPanel } from './TextsPanel';
 import { ANCHOR_KEYS, canHaveAnchors } from '../core/anchors';
-import { frameSize, IMAGE_FRAMES, inferFrame, limitText, type ImageFrame, type ImageUse } from '../core/imageFrames';
+import { FONT_PT, STROKE_PT, ptToPx } from '../core/paper';
+import { frameSize, IMAGE_FRAMES, inferFrame, limitText, type ImageFrame } from '../core/imageFrames';
 import { geometryOf } from '../core/scene';
 import { SHAPE_DEFS } from '../core/shapes2d';
 import { useClipStore } from '../core/clips';
@@ -98,7 +99,6 @@ function ToolOptions({ group }: { group: ToolGroup }) {
           <Tooltip tip="Or click the destination on the canvas. Hold Shift while moving to snap to 0° / 45° / 90° / 135° …">
             <label className="check"><input type="checkbox" checked={o.hit} onChange={(e) => set({ hit: e.target.checked })} />Stop where it meets the figure</label>
           </Tooltip>
-          <label className="check"><input type="checkbox" checked={o.connect} onChange={(e) => set({ connect: e.target.checked })} />Draw the line to it</label>
         </>
       )}
       {(tool === 'segment'||tool==='force-line'||tool==='draw-force') && (
@@ -214,28 +214,19 @@ export function Sidebar() {
   useEffect(()=>{if(tool&&!GLOBAL_TOOLS.includes(tool)&&!allowedKey.split(',').includes(tool))setTool(null);},[tool,allowedKey,setTool]);
   const [cw, setCw] = useState<string | null>(null);
   const [ch, setCh] = useState<string | null>(null);
-  const [imageUse, setImageUse] = useState<ImageUse>('question');
   const [pickedId, setPickedId] = useState<string | null>(null);
   const [pane, setPane] = useState<'setup' | 'shapes' | 'tools'>(selected ? 'tools' : 'shapes');
   useEffect(() => { if (tool) setPane('tools'); }, [tool]);
   const byPick = IMAGE_FRAMES.find((f) => f.id === pickedId) ?? null;
   const inferred = inferFrame(canvas.w, canvas.h);
-  const pickStillFits = !!byPick && (byPick.free === 'both' ? canvas.w === canvas.h && canvas.w <= Math.min(byPick.maxW ?? 4000, byPick.maxH ?? 4000) : byPick.free === 'w' ? canvas.h === byPick.h : canvas.w === byPick.w);
-  const picked: ImageFrame | null = inferred ?? (pickStillFits ? byPick : null);
+  const picked: ImageFrame = byPick && byPick.orient === inferred.orient ? byPick : inferred;
 
   const applySize = () => {
     const w = Math.round(Number(cw ?? canvas.w));
     const h = Math.round(Number(ch ?? canvas.h));
     if (!Number.isFinite(w) || !Number.isFinite(h)) { setCw(null); setCh(null); return; }
-    const frame = picked;
-    let next = { w, h };
-    if (frame?.free === 'both') {
-      const edited = w !== canvas.w ? w : h !== canvas.h ? h : w;
-      next = frameSize(frame, edited, edited);
-    } else if (frame) next = frameSize(frame, w, h);
-    else if (w === h) { const side = Math.min(360, Math.max(200, w)); next = { w: side, h: side }; }
-    else if (h > w) next = { w: Math.min(4000, Math.max(200, w)), h: Math.min(360, Math.max(200, h)) };
-    else next = { w: Math.min(560, Math.max(200, w)), h: Math.min(4000, Math.max(200, h)) };
+    const prefer = h !== canvas.h && w === canvas.w ? 'h' : 'w';
+    const next = frameSize(picked, w, h, prefer);
     if (next.w !== canvas.w || next.h !== canvas.h) setCanvas(next);
     setCw(null);
     setCh(null);
@@ -279,51 +270,40 @@ export function Sidebar() {
     </div>
   );
 
-  const frames = IMAGE_FRAMES.filter((f) => f.use === imageUse);
-  const lockW = picked?.free === 'h';
-  const lockH = picked?.free === 'w';
-  const chooseFrame = (f: ImageFrame) => { setPickedId(f.id); setImageUse(f.use); setCanvas({ w: f.w, h: f.h }); };
+  const chooseFrame = (f: ImageFrame) => { setPickedId(f.id); setCanvas({ w: f.w, h: f.h }); };
   const canvasBlock = (
     <>
-      <div className="chips" role="group" aria-label="Image use">
-        <button type="button" className={`chip ${imageUse === 'question' ? 'on' : ''}`} aria-pressed={imageUse === 'question'} onClick={() => setImageUse('question')}>Question</button>
-        <button type="button" className={`chip ${imageUse === 'mcq' ? 'on' : ''}`} aria-pressed={imageUse === 'mcq'} onClick={() => setImageUse('mcq')}>MCQ choice</button>
-      </div>
       <div className="chips canvas-orients">
-        {frames.map((f) => (
-          <Tooltip key={f.id} tip={`${f.w} × ${f.h} px`} side="bottom">
-            <button type="button" className={`chip ${picked?.id === f.id ? 'on' : ''}`} aria-pressed={picked?.id === f.id} onClick={() => chooseFrame(f)}>
+        {IMAGE_FRAMES.map((f) => (
+          <Tooltip key={f.id} tip={`${f.w} × ${f.h} px · max ${f.maxW} × ${f.maxH}`} side="bottom">
+            <button type="button" className={`chip ${picked.id === f.id ? 'on' : ''}`} aria-pressed={picked.id === f.id} onClick={() => chooseFrame(f)}>
               {f.label}
             </button>
           </Tooltip>
         ))}
       </div>
-      <p className="muted small canvas-limit">{limitText(picked && picked.use === imageUse ? picked : null)}</p>
+      <p className="muted small canvas-limit">{limitText(picked)}</p>
       <div className="row2">
         <label>
           <span>W <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas width in pixels" disabled={lockW} value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas width in pixels" min={200} max={picked.maxW} value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
         <label>
           <span>H <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas height in pixels" disabled={lockH} value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas height in pixels" min={200} max={picked.maxH} value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
       </div>
     </>
   );
   const styleBlock = (
     <>
-      <label className="slider">
-        <span>Line weight <b>{(style.stroke * 72 / 96).toFixed(3)} pt</b></span>
-        <input type="range" min={0.4} max={4} step={0.01} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
+      <label className="slider locked">
+        <span>Line weight <b>{STROKE_PT} pt</b></span>
+        <input type="range" min={0.4} max={4} step={0.01} value={ptToPx(STROKE_PT)} disabled aria-disabled="true" />
       </label>
-      <label className="slider">
-        <span>Label size <b>{(style.fontSize * 72 / 96).toFixed(2)} pt</b></span>
-        <input type="range" min={8} max={32} step={0.25} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
-      </label>
-      <label className="slider">
-        <span>Figure size on canvas <b>{Math.round(style.fill * 100)}%</b></span>
-        <input type="range" min={0.4} max={0.9} step={0.01} value={style.fill} onChange={(e) => setStyle({ fill: Number(e.target.value) })} />
+      <label className="slider locked">
+        <span>Label size <b>{FONT_PT} pt</b></span>
+        <input type="range" min={8} max={32} step={0.25} value={ptToPx(FONT_PT)} disabled aria-disabled="true" />
       </label>
       <label className="check">
         <input type="checkbox" checked={style.italicLetters} onChange={(e) => setStyle({ italicLetters: e.target.checked })} />
@@ -381,7 +361,7 @@ export function Sidebar() {
             selected.axes ? <AxesConstructions key={selected.id} s={selected}/> : <>
               {canHaveAnchors(selected)&&<AnchorPad shape={selected}/>}
               {TOOL_GROUPS.map((g) => {
-                const list=TOOLS.filter((t) => t.group === g && (allowed.includes(t.id)||(GLOBAL_TOOLS.includes(t.id)&&t.id===tool)));
+                const list=TOOLS.filter((t) => t.group === g && t.id !== 'measure-length' && (allowed.includes(t.id)||(GLOBAL_TOOLS.includes(t.id)&&t.id===tool)));
                 if(!list.length)return null;
                 return (
                 <div key={g} className="tool-group">
