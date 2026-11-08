@@ -201,7 +201,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
     if(s.caption){
       const text=s.caption[lang];
       if(!text.trim())continue;
-      const laid=layoutCaption(text||' ',lang,1);
+      const laid=layoutCaption(text||' ',lang,data.style.fontSize/data.viewScale);
       const xs=pl.geo.points.map(p=>p.x),ys=pl.geo.points.map(p=>p.y);
       const localW=Math.max(...xs)-Math.min(...xs),localH=Math.max(...ys)-Math.min(...ys);
       const boxW=Math.max(localW*s.scale*G,1),boxH=Math.max(localH*s.scale*G,1);
@@ -209,7 +209,7 @@ export function SceneSvg({ axesTool, data, lang, interactive = false, selectedId
       const sx=k*(s.flipX?-1:1),sy=k*(s.flipY?-1:1);
       const transform=`translate(${pl.center.x} ${pl.center.y}) rotate(${-s.rotation}) scale(${sx} ${sy}) translate(${-laid.w/2} ${-laid.h/2})`;
       bodies.push(<g key={`b${s.id}`} data-caption={s.id} transform={transform}>
-        {text.trim()?<CaptionInk text={text} lang={lang} size={1}/>:null}
+        {text.trim()?<CaptionInk text={text} lang={lang} size={data.style.fontSize/data.viewScale}/>:null}
         {interactive&&<rect x={0} y={0} width={laid.w} height={laid.h} fill="transparent" data-shape-id={s.id} style={{cursor:'move'}} pointerEvents="all"/>}
       </g>);
       continue;

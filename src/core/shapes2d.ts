@@ -352,7 +352,7 @@ SHAPE_DEFS.push(
     group: 'Texts',
     hidden: true,
     label: 'Text',
-    tip: 'Free bilingual text. Arabic and English are written separately. Wrap math in backticks like `\\\\frac{\\\\text{Area}}{5}`.',
+    tip: 'Free bilingual text. Arabic and English are written separately. Wrap math in $...$ like $\\\\frac{\\\\text{Area}}{5}$.',
     params: [],
     build: () => ({ points: [{ x: -2, y: -1 }, { x: 2, y: -1 }, { x: 2, y: 1 }, { x: -2, y: 1 }] }),
   },

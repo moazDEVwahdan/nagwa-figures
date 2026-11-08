@@ -1,13 +1,16 @@
 export type Lang = 'ar' | 'en';
-export type MeasureUnit = 'cm' | 'm' | 'km';
+/** Unitless length ranges: '1-100' (factor ×5) or '101-1000' (factor ×50). */
+export type LengthRange = '1-100' | '101-1000';
 
 export interface ProjectSettings {
   fileName: string;
   theme: 'light' | 'dark';
   lockAll: boolean;
   separateLabels: boolean;
-  /** Real-world unit shown beside the pointer. The drawing itself stays in paper centimetres. */
-  unit: MeasureUnit;
+  /** Unitless length range. The hidden factor is ×5 for 1-100, ×50 for 101-1000. */
+  lengthRange: LengthRange;
+  /** @deprecated Physical units are removed. Old projects with this field migrate automatically. */
+  unit?: 'cm' | 'm' | 'km';
 }
 export type Vec = { x: number; y: number };
 export type ConstructionPlane = 'xy' | 'xz' | 'yz';
@@ -85,7 +88,7 @@ export interface UploadedClip {
   variants: Partial<Record<Lang, ClipRaster>>;
 }
 
-/** Free bilingual note on the drawing. Write each language by hand. Math uses QMS backticks: `x^2`. */
+/** Free bilingual note on the drawing. Write each language by hand. Math uses $...$: $x^2$. */
 export interface FigureCaption {
   ar: string;
   en: string;

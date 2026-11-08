@@ -75,32 +75,82 @@ function layoutMath(src: string, size: number, lang: Lang): Box {
   };
 }
 
+function lineWidth(segs: CaptionSeg[], size: number, lang: Lang): number {
+  return layoutLine(segs, size, lang).w;
+}
+
+function wrapSegs(segs: CaptionSeg[], size: number, lang: Lang, maxWidth?: number): CaptionSeg[][] {
+  if (!maxWidth || segs.length === 0) return segs.length ? [segs] : [];
+  const lines: CaptionSeg[][] = [[]];
+  const push = (seg: CaptionSeg) => {
+    const cur = lines[lines.length - 1];
+    const trial = [...cur, seg];
+    if (cur.length && lineWidth(trial, size, lang) > maxWidth) lines.push([seg]);
+    else cur.push(seg);
+  };
+  for (const seg of segs) {
+    if (seg.kind === 'math') { push(seg); continue; }
+    const words = seg.value.split(/(\s+)/).filter((w) => w.length);
+    let buf = '';
+    const flush = () => { if (buf) { push({ kind: 'text', value: buf }); buf = ''; } };
+    for (const w of words) {
+      if (/^\s+$/.test(w)) { buf += w; continue; }
+      const trial = buf + w;
+      const cur = lines[lines.length - 1];
+      const width = lineWidth([...cur, { kind: 'text', value: trial }], size, lang);
+      if (cur.length && width > maxWidth) {
+        flush();
+        lines.push([]);
+        buf = w;
+      } else buf = trial;
+    }
+    flush();
+  }
+  return lines.filter((l) => l.length);
+}
+
 function layoutLine(segs: CaptionSeg[], size: number, lang: Lang): Box {
   const boxes = segs.map((s) => (s.kind === 'math' ? layoutMath(s.value, size, lang) : layoutText(s.value, size, lang)));
-  if (lang === 'ar') boxes.reverse();
-  let x = 0, a = size * 0.72, d = size * 0.22;
-  const ink: Ink[] = [];
+  const gap = size * 0.08;
+  let a = size * 0.72, d = size * 0.22;
   for (const b of boxes) {
-    ink.push(...shift(b, x, 0).ink);
-    x += b.w + size * 0.08;
     a = Math.max(a, b.a);
     d = Math.max(d, b.d);
   }
-  return { w: Math.max(0, x - size * 0.08), h: a + d, a, d, ink };
+  const ink: Ink[] = [];
+  if (lang === 'ar') {
+    // Logical order, packed from the right so the first authoring segment stays rightmost
+    // even after wrapping. Reversing each wrapped line independently used to paint ٣−٩√.
+    const total = boxes.reduce((w, b) => w + b.w, 0) + Math.max(0, boxes.length - 1) * gap;
+    let x = total;
+    for (const b of boxes) {
+      x -= b.w;
+      ink.push(...shift(b, x, 0).ink);
+      x -= gap;
+    }
+    return { w: Math.max(0, total), h: a + d, a, d, ink };
+  }
+  let x = 0;
+  for (const b of boxes) {
+    ink.push(...shift(b, x, 0).ink);
+    x += b.w + gap;
+  }
+  return { w: Math.max(0, x - gap), h: a + d, a, d, ink };
 }
 
-export function layoutCaption(src: string, lang: Lang, size: number): LaidOut {
+export function layoutCaption(src: string, lang: Lang, size: number, maxWidth?: number): LaidOut {
   const segs = splitCaption(src);
   if (!segs.length) return { w: size * 0.8, h: size, ink: [] };
-  const lines: CaptionSeg[][] = [[]];
+  const rawLines: CaptionSeg[][] = [[]];
   for (const s of segs) {
-    if (s.kind === 'math') { lines[lines.length - 1].push(s); continue; }
+    if (s.kind === 'math') { rawLines[rawLines.length - 1].push(s); continue; }
     const parts = s.value.split('\n');
     parts.forEach((p, i) => {
-      if (p) lines[lines.length - 1].push({ kind: 'text', value: p });
-      if (i < parts.length - 1) lines.push([]);
+      if (p) rawLines[rawLines.length - 1].push({ kind: 'text', value: p });
+      if (i < parts.length - 1) rawLines.push([]);
     });
   }
+  const lines = rawLines.flatMap((line) => wrapSegs(line, size, lang, maxWidth));
   const laid = lines.map((line) => layoutLine(line, size, lang));
   const w = Math.max(...laid.map((b) => b.w), size * 0.4);
   let y = 0;
@@ -113,7 +163,7 @@ export function layoutCaption(src: string, lang: Lang, size: number): LaidOut {
   return { w, h: Math.max(y - size * 0.18, size), ink };
 }
 
-export function captionSize(ar: string, en: string, size = 1): { w: number; h: number } {
-  const a = layoutCaption(ar, 'ar', size), e = layoutCaption(en, 'en', size);
+export function captionSize(ar: string, en: string, size = 1, maxWidth?: number): { w: number; h: number } {
+  const a = layoutCaption(ar, 'ar', size, maxWidth), e = layoutCaption(en, 'en', size, maxWidth);
   return { w: Math.max(a.w, e.w, 0.8), h: Math.max(a.h, e.h, 0.8) };
 }

@@ -1,7 +1,7 @@
 import type { Lang } from './types';
+import { NAGWA_MATH_MACROS } from './mathliveMacros';
+import { mathjaxTexToSvg } from './mathjaxSvg';
 import { mathLocale, splitQmsMath } from './qmsMath';
-
-const EM = 48;
 
 export type BakedMath = { w: number; h: number; a: number; d: number; markup: string };
 
@@ -13,32 +13,6 @@ export function mathCacheKey(tex: string, lang: Lang): string {
 
 export function getBakedMath(tex: string, lang: Lang): BakedMath | undefined {
   return cache.get(mathCacheKey(tex, lang));
-}
-
-function xml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-
-function snapshot(live: HTMLElement): { w: number; h: number; body: string } {
-  const origin = live.getBoundingClientRect();
-  const bits: string[] = [];
-  const walk = (el: Element) => {
-    const cs = getComputedStyle(el);
-    if (el.classList.contains('ML__frac-line')) {
-      const r = el.getBoundingClientRect();
-      bits.push(`<rect x="${r.left - origin.left}" y="${r.top - origin.top}" width="${Math.max(r.width, 0.5)}" height="${Math.max(r.height, 1)}" fill="#000"/>`);
-    }
-    if (el.childElementCount === 0 && el.textContent && el.textContent.trim() && el.textContent !== '\u200b') {
-      const r = el.getBoundingClientRect();
-      const size = parseFloat(cs.fontSize) || 16;
-      bits.push(
-        `<text x="${r.left - origin.left}" y="${r.top - origin.top + size * 0.82}" font-size="${size}" font-family="${xml(cs.fontFamily)}" fill="#000">${xml(el.textContent)}</text>`,
-      );
-    }
-    for (const child of el.children) walk(child);
-  };
-  walk(live);
-  return { w: Math.max(origin.width, 1), h: Math.max(origin.height, 1), body: bits.join('') };
 }
 
 async function ensureMathlive(): Promise<void> {
@@ -58,10 +32,53 @@ function host(): HTMLElement {
   return el;
 }
 
+/** Expand Nagwa/MathLive macros to TeX MathJax can typeset. */
+async function mathliveOutput(tex: string, loc: 'ar' | 'en'): Promise<string> {
+  if (typeof document === 'undefined' || typeof customElements === 'undefined') return tex;
+  await ensureMathlive();
+  await customElements.whenDefined('math-field').catch(() => undefined);
+  const mf = document.createElement('math-field') as HTMLElement & {
+    macros?: Record<string, string>;
+    locale?: string;
+    value?: string;
+    getValue?: (format?: string) => string;
+  };
+  mf.setAttribute('read-only', '');
+  mf.setAttribute('virtual-keyboard-mode', 'off');
+  mf.setAttribute('dir', loc === 'ar' ? 'rtl' : 'ltr');
+  mf.setAttribute('lang', loc);
+  mf.setAttribute('locale', loc);
+  mf.macros = { ...(mf.macros ?? {}), ...NAGWA_MATH_MACROS };
+  host().appendChild(mf);
+  mf.locale = loc;
+  mf.textContent = tex;
+  if (typeof mf.value === 'string') mf.value = tex;
+  for (let i = 0; i < 12; i++) await new Promise<void>((r) => requestAnimationFrame(() => r()));
+  let out = tex;
+  try {
+    const expanded = mf.getValue?.('latex-expanded');
+    if (expanded && expanded.trim()) out = expanded;
+  } catch { /* keep tex */ }
+  mf.remove();
+  return unwrapMathliveAlt(out);
+}
+
+/** MathLive leaves \\alt{...} in latex-expanded; MathJax has no AltArabic command. */
+function unwrapMathliveAlt(tex: string): string {
+  let prev = '';
+  let cur = tex;
+  while (cur !== prev) {
+    prev = cur;
+    cur = cur.replace(/\\alt\s*\{([^{}]*)\}/g, '$1');
+  }
+  return cur;
+}
+
 export async function bakeLatex(tex: string, lang: Lang = mathLocale(tex)): Promise<BakedMath> {
   const key = mathCacheKey(tex, lang);
   const hit = cache.get(key);
   if (hit) return hit;
+  const loc = lang === 'ar' ? 'ar' : 'en';
   if (typeof document === 'undefined') {
     const est: BakedMath = {
       w: Math.max([...tex].length, 1) * 0.42,
@@ -73,34 +90,8 @@ export async function bakeLatex(tex: string, lang: Lang = mathLocale(tex)): Prom
     cache.set(key, est);
     return est;
   }
-  await ensureMathlive();
-  await customElements.whenDefined('math-field').catch(() => undefined);
-  await document.fonts.ready;
-  const mf = document.createElement('math-field');
-  mf.className = 'figure-math';
-  mf.setAttribute('read-only', '');
-  mf.setAttribute('virtual-keyboard-mode', 'off');
-  mf.setAttribute('dir', 'ltr');
-  mf.setAttribute('lang', lang);
-  mf.setAttribute('locale', lang);
-  mf.textContent = tex;
-  host().appendChild(mf);
-  let live: HTMLElement | null = null;
-  for (let i = 0; i < 24; i++) {
-    await new Promise<void>((r) => requestAnimationFrame(() => r()));
-    live = mf.shadowRoot?.querySelector('.ML__mathlive') as HTMLElement | null;
-    if (live && live.getBoundingClientRect().width > 1) break;
-  }
-  const shot = live ? snapshot(live) : { w: 1, h: 1, body: '' };
-  mf.remove();
-  const s = 1 / EM;
-  const baked: BakedMath = {
-    w: Math.max(shot.w * s, 0.2),
-    h: Math.max(shot.h * s, 0.4),
-    a: Math.max(shot.h * s * 0.72, 0.3),
-    d: Math.max(shot.h * s * 0.28, 0.1),
-    markup: `<svg xmlns="http://www.w3.org/2000/svg" data-qms-math="1" width="${shot.w * s}" height="${shot.h * s}" viewBox="0 0 ${shot.w} ${shot.h}" overflow="visible">${shot.body}</svg>`,
-  };
+  const expanded = await mathliveOutput(tex, loc);
+  const baked = mathjaxTexToSvg(expanded);
   cache.set(key, baked);
   return baked;
 }

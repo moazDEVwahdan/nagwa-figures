@@ -14,7 +14,7 @@ export function TextsPanel() {
   const { setTextComposer, select, removeShape } = useStore.getState();
   return (
     <div className="texts-panel">
-      <Tooltip tip="Opens a bar at the top. Write Arabic and English separately. Math goes in backticks like `\\frac{\\text{Area}}{5}`. Use \\text{...} for connected words and \\alef for the looped alif.">
+      <Tooltip tip="Opens a bar at the top. Write Arabic and English separately. Math goes in $...$ like $\\frac{\\text{Area}}{5}$. Use \\text{...} for connected words and \\alef for the looped alif.">
         <button type="button" className="btn primary wide" onClick={() => setTextComposer('new')}>New text</button>
       </Tooltip>
       {captions.length > 0 && (
@@ -57,15 +57,15 @@ export function TextComposer() {
       <div className="text-composer-fields">
         <label>
           <span>Arabic</span>
-          <textarea dir="rtl" lang="ar" rows={2} maxLength={4000} value={ar} onChange={(e) => setAr(e.target.value)} placeholder={'المعادلة بين ` ` مثل `\\frac{\\text{المساحة}}{5}`'} />
+          <textarea dir="rtl" lang="ar" rows={2} maxLength={4000} value={ar} onChange={(e) => setAr(e.target.value)} placeholder={'المعادلة بين $ $ مثل $\\frac{\\text{المساحة}}{5}$'} />
         </label>
         <label>
           <span>English</span>
-          <textarea dir="ltr" lang="en" rows={2} maxLength={4000} value={en} onChange={(e) => setEn(e.target.value)} placeholder={'Math in `backticks`, e.g. `\\frac{\\text{Area}}{5}`'} />
+          <textarea dir="ltr" lang="en" rows={2} maxLength={4000} value={en} onChange={(e) => setEn(e.target.value)} placeholder={'Math in $...$, e.g. $\\frac{\\text{Area}}{5}$'} />
         </label>
       </div>
       <div className="text-composer-actions">
-        <span className="muted small">{'Same as QMS: math in backticks. Connected words: \\text{Area}. Looped alif: \\alef.'}</span>
+        <span className="muted small">{'Math in $...$. Connected words: \\text{Area}. Looped alif: \\alef.'}</span>
         <button type="button" className="btn primary" onClick={save}>{composer === 'new' ? 'Add to drawing' : 'Update'}</button>
         <button type="button" className="btn" onClick={() => setTextComposer(null)}>Close</button>
       </div>

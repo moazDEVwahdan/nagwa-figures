@@ -322,7 +322,7 @@ export function Sidebar() {
       <Tooltip tip="Arabic letter A: hamza form أ, or the looped exam-figure alif.">
         <div className="chips">
           <button type="button" className={`chip sm ${style.alefForm==='hamza'?'on':''}`} onClick={()=>setStyle({ alefForm: 'hamza' })}>أ</button>
-          <button type="button" className={`chip sm ${style.alefForm==='loop'?'on':''}`} onClick={()=>setStyle({ alefForm: 'loop' })} style={{ fontFamily: 'KaTeX_Main' }}>ا</button>
+          <button type="button" className={`chip sm ${style.alefForm==='loop'?'on':''}`} onClick={()=>setStyle({ alefForm: 'loop' })} style={{ fontFamily: 'Noto, FigArabic, sans-serif' }}>ا</button>
         </div>
       </Tooltip>
     </>
@@ -349,7 +349,7 @@ export function Sidebar() {
               <div className="shape-families" aria-label="Shape families">{SHAPE_FAMILIES.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{g==='Lines'?SHAPE_LINE_TOOLS.length:SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length}</span></button>)}</div>
             </Tooltip>
             {shapeFamily==='Lines'?lineTiles:shapeFamily==='Mechanics'?<div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
-            <Section title="Texts" count={captionCount} open={false} tip="Free notes on the figure. Arabic and English are written separately. Math in backticks like the question preview: `\frac{\text{Area}}{5}`. Looped alif is `\alef`."><TextsPanel /></Section>
+            <Section title="Texts" count={captionCount} open={false} tip="Free notes on the figure. Arabic and English are written separately. Math in $...$ like $\frac{\text{Area}}{5}$. Looped alif is \alef."><TextsPanel /></Section>
             <Section title="Symbols" count={symbolCount} open={false} tip="Library vectors only. Import a saved symbols.json, then click one to stamp it. Photos belong in Picture stamps."><SymbolsPanel /></Section>
             <Section title="Picture stamps" count={clipCount} open={false} tip="PNG stamps with the white background removed. Create them in Picture stamps studio."><ClipsPanel /></Section>
             {!customMode&&<Section title="Custom shapes" open={false} tip="Choose a saved figure to add an independent copy. Create and manage them in Custom shapes studio."><CustomShapePicker /></Section>}

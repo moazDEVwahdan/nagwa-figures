@@ -33,13 +33,13 @@ function drawInk(p: Ink, lang: Lang, i: number) {
   );
 }
 
-export function CaptionInk({ text, lang, size }: { text: string; lang: Lang; size: number }) {
+export function CaptionInk({ text, lang, size, maxWidth }: { text: string; lang: Lang; size: number; maxWidth?: number }) {
   const [, setTick] = useState(0);
   useEffect(() => {
     let live = true;
     void bakeCaptionMath(text, lang).then(() => { if (live) setTick((n) => n + 1); });
     return () => { live = false; };
   }, [text, lang]);
-  const laid = layoutCaption(text, lang, size);
+  const laid = layoutCaption(text, lang, size, maxWidth);
   return <g>{laid.ink.map((p, i) => drawInk(p, lang, i))}</g>;
 }

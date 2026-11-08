@@ -2,11 +2,11 @@ import { validateAxes } from './axes';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeOnTop, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeBelow, placeOnTop, syncArrays, uid } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
-import type { AnchorKey, DrawingKit, Lang, MeasureUnit, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
+import type { AnchorKey, DrawingKit, Lang, LengthRange, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
 import { displayLength, lockedPaperInk } from './paper';
-import { fitCanvasToInk } from './crop';
+import { cropViewBox } from './crop';
 import { growRoom } from './imageFrames';
 import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
 
@@ -39,8 +39,8 @@ interface Store extends SceneData {
   /** Lock: when true no label can be dragged by accident. */
   lockAll: boolean;
   separateLabels: boolean;
-  unit: MeasureUnit;
-  setUnit: (unit: MeasureUnit) => void;
+  lengthRange: LengthRange;
+  setLengthRange: (range: LengthRange) => void;
   setSeparateLabels: (v: boolean) => void;
   moveLabel: (kind: "shape" | "point" | "line", id: string, key: string, lang: Lang, delta: Vec) => void;
   loadProject: (scene: SceneData, settings: ProjectSettings) => void;
@@ -175,14 +175,26 @@ export const useStore = create<Store>((set, get) => {
       lines: [...d.lines, ...res.lines],
       marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
     };
-    const keepTool = st.repeatTool || res.measurePx != null;
-    const measured = res.measurePx != null ? `Length: ${displayLength(res.measurePx, st.unit, 'en')}` : null;
+    if (res.measurePx != null) {
+      const measured = displayLength(res.measurePx, st.lengthRange, 'en');
+      if (!measured.ok) {
+        set({ picks: [], notice: notice('error', measured.error) });
+        return;
+      }
+      set({
+        picks: [],
+        tool: st.repeatTool ? st.tool : null,
+        notice: notice('info', `Length: ${measured.text}`),
+      });
+      return;
+    }
+    const keepTool = st.repeatTool;
     set({
       ...(changed ? next : {}),
       selectedId: added[added.length - 1]?.id ?? get().selectedId,
       picks: [],
       tool: keepTool ? st.tool : null,
-      notice: notice('info', measured ?? (res.info ? res.info : `${tool.label}: done.${keepTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`)),
+      notice: notice('info', res.info ? res.info : `${tool.label}: done.${keepTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
     });
   };
 
@@ -199,8 +211,8 @@ export const useStore = create<Store>((set, get) => {
     fileName: 'figure',
     lockAll: true,
     separateLabels: false,
-    unit: 'cm',
-    setUnit: (unit) => set({ unit }),
+    lengthRange: '1-100',
+    setLengthRange: (lengthRange) => set({ lengthRange }),
     setSeparateLabels: (separateLabels) => set({ separateLabels }),
     loadProject: (scene, settings) => {
       push();
@@ -284,7 +296,7 @@ export const useStore = create<Store>((set, get) => {
       const ar=caption.ar.slice(0,4000),en=caption.en.slice(0,4000);
       if(!ar.trim()&&!en.trim()){set({notice:notice('error','Write Arabic or English text first.')});return;}
       push();
-      const d=data(),fresh=placeOnTop(d.shapes,newCaptionShape({ar,en}));
+      const d=data(),fresh=placeBelow(d.shapes,newCaptionShape({ar,en}));
       if(!d.shapes.length){
         const next=fitScene({...d,shapes:[fresh]});
         set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
@@ -362,7 +374,7 @@ export const useStore = create<Store>((set, get) => {
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {
       push();
-      set({ ...fitScene({ ...data(), canvas }), langView: null });
+      set({ canvas, langView: null });
     },
     setStyle: (patch) => {
       push();
@@ -406,8 +418,11 @@ export const useStore = create<Store>((set, get) => {
       });
     },
     fit: () => {
+      const d = data();
+      const ar = cropViewBox(d, 'ar');
+      const en = cropViewBox(d, 'en');
       push();
-      set({ ...fitCanvasToInk(data()), langView: null });
+      set({ langView: { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } });
     },
     undo: () => {
       const { past, future } = get();

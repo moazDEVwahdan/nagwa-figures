@@ -11,7 +11,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { appFontCss } from './core/fonts';
+import { installVerify } from './core/verifyHook';
 import './styles.css';
+if (import.meta.env.DEV) installVerify();
 
 const style = document.createElement('style');
 style.textContent = appFontCss();

@@ -3,7 +3,7 @@ import { captionSize } from './figureLatex';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
 import { QUESTION_PORTRAIT } from './imageFrames';
-import { FONT_PT, STROKE_PT, lockedPaperInk, ptToPx } from './paper';
+import { FONT_PT, STROKE_PT, captionEm, lockedPaperInk, ptToPx } from './paper';
 import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
 
 const LEGACY_STYLE: StyleSettings = {
@@ -25,6 +25,21 @@ export const DEFAULT_CANVAS: CanvasSize = { w: QUESTION_PORTRAIT.w, h: QUESTION_
 export const DEFAULT_STYLE: StyleSettings = lockedPaperInk(LEGACY_STYLE);
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
+
+/** Unicode subscript digits for visual subscripts after the alphabet cycles. */
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+
+/** Convert a number to visual subscript characters (e.g. 12 → ₁₂). */
+function toSubscript(n: number): string {
+  return String(n).split('').map(d => SUBSCRIPT_DIGITS[+d]).join('');
+}
+
+/** Generate a vertex name: A–T for first 20, then A₁, B₁, ... T₁, A₂, B₂... */
+export function vertexName(index: number): string {
+  const base = LETTERS[index % LETTERS.length];
+  const cycle = Math.floor(index / LETTERS.length);
+  return cycle === 0 ? base : `${base}${toSubscript(cycle)}`;
+}
 
 let counter = 0;
 export function uid(): string {
@@ -48,7 +63,7 @@ export function geometryOf(s: ShapeInstance): Geometry {
     return stampBox(raster?raster.height/raster.width:1);
   }
   if(s.caption){
-    const box=captionSize(s.caption.ar,s.caption.en,1);
+    const box=captionSize(s.caption.ar,s.caption.en,captionEm());
     const k=1.05,w=Math.max(box.w*k,1.2),h=Math.max(box.h*k,0.7);
     return {points:[{x:-w/2,y:-h/2},{x:w/2,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}]};
   }
@@ -78,7 +93,7 @@ export function newShape(defId: string): ShapeInstance {
     scaleY: 1,
     flipX: false,
     flipY: false,
-    names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
+    names: Array.from({ length: n }, (_, i) => vertexName(i)),
     caseMode: 'upper',
     showVertexLabels: n > 2,
     showVertexDots: false,
@@ -127,7 +142,7 @@ export function newFreePathShape(worldPts: Vec[], o: { closed?: boolean; curved?
     pathCurved: !!o.curved,
     pathDashed: !!o.dashed,
     offset: { x: cx, y: cy },
-    names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
+    names: Array.from({ length: n }, (_, i) => vertexName(i)),
     sides: Array.from({ length: closed ? n : n - 1 }, () => ({ text: '', unit: true })),
     angles: Array.from({ length: n }, () => ({ show: false, text: '', arc: true })),
     showVertexLabels: n > 2,
@@ -210,7 +225,7 @@ export function syncArrays(s: ShapeInstance): ShapeInstance {
   const fix = <T,>(arr: T[], make: (i: number) => T) => Array.from({ length: n }, (_, i) => arr[i] ?? make(i));
   return {
     ...s,
-    names: fix(s.names, (i) => LETTERS[i % LETTERS.length]),
+    names: fix(s.names, (i) => vertexName(i)),
     sides: Array.from({ length: edges }, (_, i) => s.sides[i] ?? { text: '', unit: true }),
     angles: fix(s.angles, () => ({ show: false, text: '', arc: true })),
   };
@@ -321,6 +336,16 @@ export function placeOnTop(existing: ShapeInstance[], s: ShapeInstance): ShapeIn
   const mine = boundsUnits(s);
   const dx = (group.minx + group.maxx) / 2 - (mine.minx + mine.maxx) / 2;
   const dy = (group.miny + group.maxy) / 2 - (mine.miny + mine.maxy) / 2;
+  return { ...s, offset: { x: s.offset.x + dx, y: s.offset.y + dy } };
+}
+
+/** Sit a note under the drawing. World Y is up, so page-below is toward miny (the previous maxy offset painted above). */
+export function placeBelow(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
+  if (existing.length === 0) return s;
+  const group = unionBounds(existing.map(boundsUnits));
+  const mine = boundsUnits(s);
+  const dx = (group.minx + group.maxx) / 2 - (mine.minx + mine.maxx) / 2;
+  const dy = group.miny - 0.55 - mine.maxy;
   return { ...s, offset: { x: s.offset.x + dx, y: s.offset.y + dy } };
 }
 

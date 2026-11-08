@@ -193,7 +193,7 @@ button:disabled { opacity: 0.45; cursor: default; }
 .con-point .txt { width: 100%; min-width: 0; flex: none; height: 40px; box-sizing: border-box; text-align: center; font-size: 16px; }
 .con-name-en { font-family: 'FigSerif', serif; font-style: italic; }
 .con-name-ar { font-family: 'FigArabic', serif; }
-.con-name-ar.loop { font-family: 'KaTeX_Main', serif; }
+.con-name-ar.loop { font-family: 'Noto', 'FigArabic', sans-serif; }
 .con-point-kind { text-align: center; padding: 0 8px; white-space: nowrap; }
 .con-point-tools { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
 .con-point-tools .icon-btn { margin-inline-start: auto; }
@@ -509,4 +509,6 @@ kbd { font:9px Inter,sans-serif; opacity:.65; margin-left:4px; }
 .x-marks{pointer-events:none}.x-marks .hot-pt{pointer-events:all}
 
 #figure-mathlive-host{position:fixed;left:-10000px;top:0;font-size:48px;pointer-events:none;}
-math-field.figure-math{display:inline-block;border:0;outline:0;min-width:0;padding:0;margin:0;background:transparent;direction:ltr !important;unicode-bidi:isolate !important;text-align:left !important;font-size:48px;}
+math-field.figure-math{display:inline-block;border:0;outline:0;min-width:0;padding:0;margin:0;background:transparent;unicode-bidi:isolate !important;font-size:48px;--text-font-family:Noto,'STIX Two Text',serif;}
+math-field.figure-math[lang="en"]{direction:ltr !important;text-align:left !important;}
+math-field.figure-math[lang="ar"]{direction:rtl !important;text-align:right !important;}

@@ -1,8 +1,8 @@
 import { projectAxes, ranges } from './axes';
 import { geometryOf, scaleXOf, scaleYOf, toUnits } from './scene';
-import type { MeasureUnit, Ref, SceneData, Vec } from './types';
+import type { LengthRange, Ref, SceneData, Vec } from './types';
 import { buildWorld } from './world';
-import { PT_PER_CM, UNIT_RATIO, pxToCm } from './paper';
+import { PT_PER_CM, LENGTH_FACTOR, pxToCm } from './paper';
 
 export interface PaperPoint {
   id: string;
@@ -43,8 +43,8 @@ export interface CircleMeasure {
 }
 
 export interface FigureMeasures {
-  unit: MeasureUnit;
-  ratio: number;
+  lengthRange: LengthRange;
+  factor: number;
   ptPerCm: number;
   points: PaperPoint[];
   segments: SegmentMeasure[];
@@ -81,8 +81,8 @@ function refKey(r: Ref): string {
   return `v:${r.s}:${r.i}`;
 }
 
-/** Lengths are the on-page centimetres. Angles use the same y-up frame TikZ draws in. */
-export function figureMeasures(data: SceneData, unit: MeasureUnit = 'cm'): FigureMeasures {
+/** Lengths are the on-page centimetres. Angles use the same y-up frame as standard coordinate systems. */
+export function figureMeasures(data: SceneData, lengthRange: LengthRange = '1-100'): FigureMeasures {
   const world = buildWorld(data);
   const used = new Set<string>();
   const points = new Map<string, PaperPoint>();
@@ -175,5 +175,5 @@ export function figureMeasures(data: SceneData, unit: MeasureUnit = 'cm'): Figur
     for (let k = 1; k < chain.length; k++) addSegment(`line:${l.id}:${k}`, chain[k - 1], chain[k], l.dashed, k === chain.length - 1 ? (l.arrow ?? 'none') : 'none');
   }
 
-  return { unit, ratio: UNIT_RATIO[unit], ptPerCm: PT_PER_CM, points: [...points.values()], segments, angles, circles };
+  return { lengthRange, factor: LENGTH_FACTOR[lengthRange], ptPerCm: PT_PER_CM, points: [...points.values()], segments, angles, circles };
 }

@@ -1,27 +1,81 @@
 import { inferFrame } from './imageFrames';
+import { FONT_AR, FONT_EN } from './fonts';
 import { geometryOf, placeShape, toUnits } from './scene';
 import { labelSize } from './labelSizing';
-import { localizeName, localizeText, unitLabel } from './labels';
+import { placeLabel, type Box, type Obstacles } from './labelPlacement';
+import { localizeName, localizeText, pointLabel, unitLabel } from './labels';
 import type { Lang, Ref, SceneData, Vec } from './types';
 import { buildWorld, toPx } from './world';
-import { ARROW_TO_STROKE, CROP_PAD_PT, MARK_TO_STROKE, ptToPx } from './paper';
+import { CROP_PAD_PT, MARK_TO_STROKE, ptToPx } from './paper';
 
 export const CROP_MESSAGE = 'برجاء تقريب الرموز من النقط الخاصة بها قدر الامكان وعدم ترك فراغات غير مرغوب بها علي جوانب الشكل الاربعة';
 
 export interface InkBox { minX: number; minY: number; maxX: number; maxY: number }
 
-const estW = (t: string, size: number) => Math.max(t.length, 1) * size * 0.56;
+/** Same width the drawing uses when it picks a free spot for a letter. */
+const slotW = (t: string, size: number) => t.length * size * 0.56;
 
-function addLabel(add: (x: number, y: number) => void, at: Vec, text: string, size: number, lang: Lang) {
-  if (!text) return;
-  const h = size;
-  const w = estW(text, size);
-  const pad = size * 0.35;
-  add(at.x - w / 2 - pad, at.y - h / 2 - pad);
-  add(at.x + w / 2 + pad, at.y + h / 2 + pad);
+const glyphCache = new Map<string, { x: number; y: number; w: number; h: number }>();
+let probe: SVGTextElement | null = null;
+
+/** Ink of a letter as drawn: middle anchor, baseline 0.35em below the anchor. */
+function glyphBox(text: string, size: number, lang: Lang, italic: boolean): { x: number; y: number; w: number; h: number } {
+  const key = `${lang}|${italic ? 1 : 0}|${size}|${text}`;
+  const hit = glyphCache.get(key);
+  if (hit) return hit;
+  let box: { x: number; y: number; w: number; h: number };
+  if (typeof document !== 'undefined') {
+    if (!probe) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.style.cssText = 'position:absolute;left:-9999px;top:0;overflow:visible';
+      probe = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      probe.setAttribute('x', '0');
+      probe.setAttribute('y', '0');
+      probe.setAttribute('dy', '0.35em');
+      probe.setAttribute('text-anchor', 'middle');
+      svg.appendChild(probe);
+      document.body.appendChild(svg);
+    }
+    probe.setAttribute('font-size', String(size));
+    probe.setAttribute('font-family', lang === 'ar' ? FONT_AR : FONT_EN);
+    probe.setAttribute('font-style', italic && lang === 'en' ? 'italic' : 'normal');
+    probe.textContent = text;
+    const b = probe.getBBox();
+    box = { x: b.x, y: b.y, w: Math.max(b.width, 0.5), h: Math.max(b.height, 0.5) };
+  } else {
+    const w = slotW(text, size) + size * 0.35;
+    const above = size * (lang === 'ar' ? 0.75 : 0.5);
+    const below = size * (lang === 'ar' ? 1 : 0.65);
+    box = { x: -w / 2, y: -above, w, h: above + below };
+  }
+  glyphCache.set(key, box);
+  return box;
 }
 
-/** Axis-aligned ink of shapes, constructions and this language's letters. */
+function addGlyph(add: (x: number, y: number) => void, at: Vec, text: string, size: number, lang: Lang, italic: boolean) {
+  if (!text) return;
+  const g = glyphBox(text, size, lang, italic);
+  add(at.x + g.x, at.y + g.y);
+  add(at.x + g.x + g.w, at.y + g.y + g.h);
+}
+
+function shapeObstacles(data: SceneData): Obstacles {
+  const obs: Obstacles = { segs: [], circles: [] };
+  for (const s of data.shapes) {
+    if (s.axes || s.symbol || s.clip || s.caption) continue;
+    const pl = placeShape(s, data.viewScale, data.canvas);
+    if (pl.circle) obs.circles.push({ c: pl.circle.c, r: pl.circle.r });
+    const n = pl.pts.length;
+    if (n > 1) {
+      const last = pl.geo.open || n < 3 ? n - 1 : n;
+      for (let i = 0; i < last; i++) obs.segs.push([pl.pts[i], pl.pts[(i + 1) % n]]);
+    }
+  }
+  return obs;
+}
+
+/** Axis-aligned ink of shapes, constructions and this language's drawn letters. */
 export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
   if (!data.shapes.length) return null;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -29,6 +83,16 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     minX = Math.min(minX, x); minY = Math.min(minY, y);
     maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+  };
+  const italic = data.style.italicLetters;
+  const taken: Box[] = [];
+  const obs = shapeObstacles(data);
+  const sit = (anchor: Vec, outward: Vec, text: string, size: number, nudge?: Vec) => {
+    const w = slotW(text, size);
+    const h = size * 0.8;
+    const c = placeLabel(anchor, outward, w, h, obs, taken);
+    taken.push({ c, w, h });
+    addGlyph(add, { x: c.x + (nudge?.x ?? 0), y: c.y + (nudge?.y ?? 0) }, text, size, lang, italic);
   };
   for (const s of data.shapes) {
     const pl = placeShape(s, data.viewScale, data.canvas);
@@ -38,6 +102,10 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
       add(pl.circle.c.x - pl.circle.r, pl.circle.c.y - pl.circle.r);
       add(pl.circle.c.x + pl.circle.r, pl.circle.c.y + pl.circle.r);
     }
+    if (pl.circle && s.center.show && s.center.name.trim()) {
+      const name = lang === 'ar' && s.center.name.trim().toUpperCase() === 'O' ? 'م' : localizeName(s.center.name, lang, s.caseMode, data.style);
+      sit(pl.circle.c, { x: -0.7, y: 0.7 }, name, size, s.nudgeByLang?.[lang]?.c ?? s.nudge.c);
+    }
     const n = pl.pts.length;
     if (n) {
       const centroid = { x: pl.pts.reduce((a, p) => a + p.x, 0) / n, y: pl.pts.reduce((a, p) => a + p.y, 0) / n };
@@ -46,26 +114,25 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
         const nudge = s.nudgeByLang?.[lang]?.[`v${i}`] ?? s.nudge[`v${i}`];
         if (s.showVertexLabels) {
           const text = localizeName(s.names[i] ?? '', lang, s.caseMode, data.style);
-          const dx = v.x - centroid.x, dy = v.y - centroid.y;
-          const L = Math.hypot(dx, dy) || 1;
-          const at = { x: v.x + (dx / L) * size + (nudge?.x ?? 0), y: v.y + (dy / L) * size + (nudge?.y ?? 0) };
-          addLabel(add, at, text, size, lang);
+          if (text) sit(v, { x: v.x - centroid.x, y: v.y - centroid.y }, text, size, nudge);
         } else if (nudge) add(v.x + nudge.x, v.y + nudge.y);
         const sl = s.sides[i];
         if (sl?.text.trim() && (n >= 3 && !pl.geo.open || i < n - 1)) {
           const next = pl.pts[(i + 1) % n];
           const mid = { x: (v.x + next.x) / 2, y: (v.y + next.y) / 2 };
+          const ex = next.x - v.x, ey = next.y - v.y;
+          const el = Math.hypot(ex, ey) || 1;
+          let nx = -ey / el, ny = ex / el;
+          if (nx * (mid.x - centroid.x) + ny * (mid.y - centroid.y) < 0) { nx = -nx; ny = -ny; }
           const raw = localizeText(sl.text.trim(), lang, data.style);
           const text = sl.unit ? `${raw} ${unitLabel(lang)}` : raw;
+          const fs = size * 0.9;
+          const ext = Math.abs(nx) * slotW(text, fs) * 0.5 + Math.abs(ny) * fs * 0.45;
+          const gap = ext + size / 38 * 14;
           const sn = s.nudgeByLang?.[lang]?.[`s${i}`] ?? s.nudge[`s${i}`];
-          addLabel(add, { x: mid.x + (sn?.x ?? 0), y: mid.y + (sn?.y ?? 0) }, text, size * 0.9, lang);
+          addGlyph(add, { x: mid.x + nx * gap + (sn?.x ?? 0), y: mid.y + ny * gap + (sn?.y ?? 0) }, text, fs, lang, italic);
         }
       }
-    }
-    if (pl.circle && s.center.show && s.center.name.trim()) {
-      const name = lang === 'ar' && s.center.name.trim().toUpperCase() === 'O' ? 'م' : localizeName(s.center.name, lang, s.caseMode, data.style);
-      const n = s.nudgeByLang?.[lang]?.c ?? s.nudge.c;
-      addLabel(add, { x: pl.circle.c.x + (n?.x ?? 0), y: pl.circle.c.y + (n?.y ?? 0) }, name, size, lang);
     }
   }
   const world = buildWorld(data);
@@ -76,10 +143,23 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
     add(q.x, q.y);
     if (p.showLabel) {
       const own = data.shapes.find((s) => s.id === (p.def.t === 'local' || p.def.t === 'circ' ? p.def.shape : undefined));
-      const text = (lang === 'ar' ? (p.nameAr ?? p.name) : p.name).trim();
+      const text = pointLabel(p.name, p.nameAr, lang, own?.caseMode ?? 'upper', data.style).trim();
       if (text) {
         const n = p.nudgeByLang?.[lang] ?? p.nudge;
-        addLabel(add, { x: q.x + (n?.x ?? 0), y: q.y + (n?.y ?? 0) }, text, labelSize(data, own, lang), lang);
+        const size = labelSize(data, own, lang);
+        let at = { x: q.x, y: q.y };
+        if (own) {
+          const pl = placeShape(own, data.viewScale, data.canvas);
+          const pts = pl.pts;
+          if (pts.length) {
+            const cen = { x: pts.reduce((a, pt) => a + pt.x, 0) / pts.length, y: pts.reduce((a, pt) => a + pt.y, 0) / pts.length };
+            const outward = { x: q.x - cen.x, y: q.y - cen.y };
+            const c = placeLabel(q, Math.hypot(outward.x, outward.y) < 1e-6 ? { x: 0, y: -1 } : outward, slotW(text, size), size * 0.8, obs, taken);
+            taken.push({ c, w: slotW(text, size), h: size * 0.8 });
+            at = c;
+          }
+        }
+        addGlyph(add, { x: at.x + (n?.x ?? 0), y: at.y + (n?.y ?? 0) }, text, size, lang, italic);
       }
     }
   }
@@ -95,7 +175,7 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
         const raw = localizeText(l.label.text.trim(), lang, data.style);
         const text = l.label.unit ? `${raw} ${unitLabel(lang)}` : raw;
         const n = l.nudgeByLang?.[lang] ?? l.nudge;
-        addLabel(add, { x: (pa.x + pb.x) / 2 + (n?.x ?? 0), y: (pa.y + pb.y) / 2 + (n?.y ?? 0) }, text, data.style.fontSize, lang);
+        addGlyph(add, { x: (pa.x + pb.x) / 2 + (n?.x ?? 0), y: (pa.y + pb.y) / 2 + (n?.y ?? 0) }, text, data.style.fontSize, lang, italic);
       }
     }
   }
@@ -123,8 +203,7 @@ export function inkBoundsPx(data: SceneData, lang: Lang = 'en'): InkBox | null {
     }
   }
   if (!Number.isFinite(minX)) return null;
-  const extra = data.style.stroke * ARROW_TO_STROKE;
-  return { minX: minX - extra, minY: minY - extra, maxX: maxX + extra, maxY: maxY + extra };
+  return { minX, minY, maxX, maxY };
 }
 
 export function cropViewBox(data: SceneData, lang: Lang): { x: number; y: number; w: number; h: number } | null {
@@ -179,7 +258,7 @@ export function fitCanvasToInk(data: SceneData): SceneData {
   return snapCanvasToBox(data, box, frame.maxW, frame.maxH);
 }
 
-/** Pull the canvas in until this language's ink sits about 8pt from every edge. */
+/** Pull the canvas in until this language's ink sits about 1.5pt from every edge. */
 export function cropScene(data: SceneData, lang: Lang = 'en'): { scene: SceneData; changed: boolean } {
   const box = inkBoundsPx(data, lang);
   if (!box) return { scene: data, changed: false };

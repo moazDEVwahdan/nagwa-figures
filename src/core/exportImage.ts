@@ -6,7 +6,9 @@ import { SceneSvg } from '../components/SceneSvg';
 import { embeddedFontCss } from './fonts';
 import { bakeCaptionMath } from './mathliveHost';
 import { documentFor } from './project';
-import { buildTikz } from './tikz';
+import { jsPDF } from 'jspdf';
+import { svg2pdf } from 'svg2pdf.js';
+import { convertSvgTextToPaths } from './svgTextToPath';
 import type { Lang, ProjectSettings, SceneData } from './types';
 
 export async function buildSvg(data: SceneData, lang: Lang): Promise<string> {
@@ -49,22 +51,81 @@ export function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export type ExportFormat = 'png' | 'svg';
+export type ExportFormat = 'png' | 'svg' | 'pdf';
 
-/** PNG, SVG and TikZ for one language, plus the shared stamps. */
+/** Expand MathJax <use href="#glyph"> into real <path> copies so svg2pdf does not rasterize. */
+function inlineSvgUsePaths(root: SVGSVGElement) {
+  for (const use of Array.from(root.querySelectorAll('use'))) {
+    const href = use.getAttribute('href') || use.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
+    const id = href.startsWith('#') ? href.slice(1) : href;
+    if (!id) continue;
+    const src = root.querySelector(`#${CSS.escape(id)}`);
+    if (!src || src.tagName.toLowerCase() !== 'path') continue;
+    const path = src.cloneNode(true) as SVGPathElement;
+    path.removeAttribute('id');
+    const x = parseFloat(use.getAttribute('x') || '0') || 0;
+    const y = parseFloat(use.getAttribute('y') || '0') || 0;
+    const bits = [
+      x || y ? `translate(${x} ${y})` : '',
+      use.getAttribute('transform') || '',
+      path.getAttribute('transform') || '',
+    ].filter(Boolean);
+    if (bits.length) path.setAttribute('transform', bits.join(' '));
+    use.replaceWith(path);
+  }
+}
+
+/** Convert SVG to PDF after turning laid-out <text> into OpenType outline paths. */
+export async function svgToPdf(svgString: string, w: number, h: number): Promise<Uint8Array> {
+  const parser = new DOMParser();
+  const svgDoc = parser.parseFromString(svgString, 'image/svg+xml');
+  const svgElement = svgDoc.documentElement as unknown as SVGSVGElement;
+
+  svgElement.setAttribute('width', String(w));
+  svgElement.setAttribute('height', String(h));
+
+  const container = document.createElement('div');
+  container.style.position = 'absolute';
+  container.style.left = '-9999px';
+  container.style.top = '-9999px';
+  container.appendChild(svgElement);
+  document.body.appendChild(container);
+
+  try {
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    inlineSvgUsePaths(svgElement);
+    const converted = await convertSvgTextToPaths(svgElement);
+    for (const st of Array.from(svgElement.querySelectorAll('style'))) st.remove();
+    const leftover = svgElement.querySelectorAll('text').length;
+    if (leftover || converted.missing.length) {
+      throw new Error(`PDF outlines incomplete: leftover text=${leftover} missing=${converted.missing.slice(0, 12).join(' ')}`);
+    }
+    const orientation = w > h ? 'landscape' : 'portrait';
+    const pdf = new jsPDF({
+      orientation,
+      unit: 'px',
+      format: [w, h],
+      compress: true,
+    });
+    await svg2pdf(svgElement, pdf, { x: 0, y: 0, width: w, height: h });
+    return new Uint8Array(pdf.output('arraybuffer'));
+  } finally {
+    container.remove();
+  }
+}
+
+/** PNG, SVG and PDF for one language. */
 export async function figureFiles(data: SceneData, lang: Lang, name: string, ratio: number): Promise<Record<string, Uint8Array>> {
   const files: Record<string, Uint8Array> = {};
   const scene = cropScene(data, lang).scene;
   const svg = await buildSvg(scene, lang);
   files[`${name}_${lang}.svg`] = strToU8(svg);
   files[`${name}_${lang}.png`] = new Uint8Array(await (await svgToPng(svg, scene.canvas.w, scene.canvas.h, ratio)).arrayBuffer());
-  const tikz = buildTikz(scene, lang);
-  files[`${name}_${lang}.tex`] = strToU8(tikz.tex);
-  for (const [path, bytes] of Object.entries(tikz.files)) files[path] = bytes;
+  files[`${name}_${lang}.pdf`] = await svgToPdf(svg, scene.canvas.w, scene.canvas.h);
   return files;
 }
 
-/** Both languages, the project JSON, and any picture-stamp PNGs the TikZ files include. */
+/** Both languages plus the project JSON. */
 export async function exportZip(data: SceneData, settings: ProjectSettings, name: string, ratio: number) {
   const files: Record<string, Uint8Array> = {};
   for (const lang of ['ar', 'en'] as Lang[]) Object.assign(files, await figureFiles(data, lang, name, ratio));

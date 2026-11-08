@@ -7,7 +7,7 @@ import { useStore } from '../core/store';
 import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOL_BY_ID, stepAccepts, type Target } from '../core/tools';
 import type { Lang, Ref, SceneData } from '../core/types';
 import { buildWorld, findExisting, fromPx, toPx } from '../core/world';
-import { displayLength } from '../core/paper';
+import { displayLengthString } from '../core/paper';
 import { SceneSvg } from './SceneSvg';
 import { circularPoint, unprojectPlane } from '../core/spatial';
 import { projector, solidSettings } from '../core/shapes3d';
@@ -103,6 +103,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
   const tool = useStore((s) => s.tool);
   const axesTool = useStore(s=>s.axesTool);
   const picks = useStore((s) => s.picks);
+  const data: SceneData = { canvas, shapes, points, lines, marks, style, viewScale };
   const crop = useStore((s) => s.langView?.[lang] ?? null);
 
   const cell = useRef<HTMLDivElement>(null);
@@ -328,7 +329,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     const origin = targetScenePos(data, last);
     if (!origin) { setGuide(null); return; }
     const originPx = toPx(data, origin);
-    const readoutFor = (tip: Vec) => displayLength(Math.hypot(tip.x - originPx.x, tip.y - originPx.y), st.unit, lang);
+    const readoutFor = (tip: Vec) => displayLengthString(Math.hypot(tip.x - originPx.x, tip.y - originPx.y), st.lengthRange, lang);
     const highlighted = nearestHotPoint(svgWrap.current, p);
     if (highlighted) {
       setGuide({ originPx, tipPx: highlighted, rays: [], readout: readoutFor(highlighted) });
@@ -415,7 +416,6 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     }
   };
 
-  const data: SceneData = { canvas, shapes, points, lines, marks, style, viewScale };
   const step = tool ? TOOL_BY_ID[tool].steps[Math.min(picks.length, TOOL_BY_ID[tool].steps.length - 1)] : null;
   const title = lang === 'ar' ? 'Arabic · عربي' : 'English';
 

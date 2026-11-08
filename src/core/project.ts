@@ -5,6 +5,7 @@ import { geometryOf } from './scene';
 import { SHAPE_DEFS } from './shapes2d';
 import type { ProjectSettings, SceneData } from './types';
 import { buildWorld, ownerOfDef, spatialDef, spatialRef } from './world';
+import { migrateMathDelimiters } from './qmsMath';
 
 export const AUTOSAVE_KEY = 'nagwa-figure-studio.project.v1';
 export interface ProjectDocument {
@@ -13,11 +14,16 @@ export interface ProjectDocument {
   /** Recomputed from the geometry. Lengths are on-page centimetres; angles are y-up. */
   measures?: FigureMeasures;
 }
-export function projectSettingsOf(s: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean; unit?: ProjectSettings['unit'] }): ProjectSettings {
-  return { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, unit: s.unit ?? 'cm' };
+/** Migrate old unit-based settings to the new lengthRange system. */
+function migrateUnit(unit?: 'cm' | 'm' | 'km'): ProjectSettings['lengthRange'] {
+  if (!unit || unit === 'cm') return '1-100';
+  return '101-1000';
+}
+export function projectSettingsOf(s: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean; lengthRange?: ProjectSettings['lengthRange']; unit?: 'cm' | 'm' | 'km' }): ProjectSettings {
+  return { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, lengthRange: s.lengthRange ?? migrateUnit(s.unit) };
 }
 export function documentFor(scene: SceneData, settings: ProjectSettings): ProjectDocument {
-  return { format: 'nagwa-figure-studio', version: 1, scene, settings, measures: figureMeasures(scene, settings.unit) };
+  return { format: 'nagwa-figure-studio', version: 1, scene, settings, measures: figureMeasures(scene, settings.lengthRange) };
 }
 export function currentProject(): ProjectDocument {
   const s = useStore.getState();
@@ -42,8 +48,9 @@ export function parseProjectText(text: string): ProjectDocument {
   const d = p.scene, o = p.settings;
   if (!d || !o || typeof o.fileName !== 'string' || !['light', 'dark'].includes(o.theme) || typeof o.lockAll !== 'boolean' || typeof o.separateLabels !== 'boolean') fail();
   if (o.unit !== undefined && o.unit !== 'cm' && o.unit !== 'm' && o.unit !== 'km') fail();
-  o.unit = o.unit ?? 'cm';
-  if (!d.canvas || !finite(d.canvas.w) || !finite(d.canvas.h) || d.canvas.w < 200 || d.canvas.h < 200 || d.canvas.w > 4000 || d.canvas.h > 4000 || !finite(d.viewScale) || d.viewScale <= 0) fail();
+  if (o.lengthRange !== undefined && o.lengthRange !== '1-100' && o.lengthRange !== '101-1000') fail();
+  o.lengthRange = o.lengthRange ?? migrateUnit(o.unit);
+  if (!d.canvas || !finite(d.canvas.w) || !finite(d.canvas.h) || d.canvas.w < 1 || d.canvas.h < 1 || d.canvas.w > 4000 || d.canvas.h > 4000 || !finite(d.viewScale) || d.viewScale <= 0) fail();
   if (![d.shapes, d.points, d.lines, d.marks].every(a => Array.isArray(a) && a.length <= 1000)) fail();
   const ids = new Set<string>();
   for (const a of [d.shapes, d.points, d.lines, d.marks]) for (const item of a) {
@@ -73,6 +80,8 @@ export function parseProjectText(text: string): ProjectDocument {
     if(def?.kind==='caption'){
       const c=s.caption;
       if(!c||typeof c.ar!=='string'||typeof c.en!=='string'||c.ar.length>4000||c.en.length>4000)fail();
+      c.ar = migrateMathDelimiters(c.ar);
+      c.en = migrateMathDelimiters(c.en);
     } else if(s.caption!==undefined)fail();
     if (s.sit !== undefined && (!vec(s.sit.at) || !vec(s.sit.along))) fail();
     if (s.path !== undefined) {

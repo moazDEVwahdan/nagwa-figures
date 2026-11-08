@@ -93,7 +93,7 @@ export function previewCsv(text:string,custom:CustomShape[]=[],baseStyle:StyleSe
     const name=fields.id||`figure_${String(rows.length+1).padStart(3,'0')}`;
     if(!/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,119}$/.test(name))throw new Error('id: use up to 120 letters, numbers, underscores, hyphens or dots.');
     if(names.has(name.toLowerCase()))throw new Error(`Duplicate image ID: ${name}.`);names.add(name.toLowerCase());
-    const project:ProjectDocument={format:'nagwa-figure-studio',version:1,scene:fitScene({canvas,style:{...baseStyle},shapes:[s],points:[],lines:[],marks:[],viewScale:40}),settings:{fileName:name,theme:'light',lockAll:true,separateLabels:false,unit:'cm'}};
+    const project:ProjectDocument={format:'nagwa-figure-studio',version:1,scene:fitScene({canvas,style:{...baseStyle},shapes:[s],points:[],lines:[],marks:[],viewScale:40}),settings:{fileName:name,theme:'light',lockAll:true,separateLabels:false,lengthRange:'1-100'}};
     parseProjectText(JSON.stringify(project));rows.push({row:record.line,name,shape:def.label,project});
   }catch(e){issues.push({row:record.line,message:(e as Error).message});}
   return {rows,issues};

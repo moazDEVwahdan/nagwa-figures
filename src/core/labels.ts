@@ -1,6 +1,7 @@
 import type { Lang, StyleSettings } from './types';
 
-/** English letter -> Arabic letter used in Egyptian math figures. */
+/** English letter -> Arabic letter used in Egyptian math figures.
+ * O has an empty default so it does not conflict with F (و) and users can pick any Arabic label. */
 export const AR_MAP: Record<string, string> = {
   A: 'ا',
   B: 'ب',
@@ -16,7 +17,7 @@ export const AR_MAP: Record<string, string> = {
   L: 'ل',
   M: 'م',
   N: 'ن',
-  O: 'و',
+  O: '',
   X: 'س',
   Y: 'ص',
   Z: 'ع',
@@ -49,7 +50,7 @@ export function arLetter(ch: string, style: LabelStyle): string {
 /** Arabic letters shown in the name box. The looped alif is the plain alif glyph there. */
 export function shownArabicName(name: string, nameAr: string | undefined, caseMode: 'upper' | 'lower', style: LabelStyle): string {
   if (nameAr !== undefined) return nameAr;
-  return localizeName(name, 'ar', caseMode, style).replaceAll(ALEF_LOOP, 'ا');
+  return localizeName(name, 'ar', caseMode, style).split(ALEF_LOOP).join('ا');
 }
 
 /** Point name drawn on the figure. A custom Arabic name replaces the derived letter. */
@@ -65,7 +66,13 @@ export function localizeName(
   caseMode: 'upper' | 'lower',
   style: LabelStyle,
 ): string {
-  if (lang === 'ar') return [...name].map((c) => arLetter(c, style)).join('');
+  if (lang === 'ar') {
+    return [...name].map((c) => {
+      if ('₀₁₂₃₄₅₆₇₈₉'.includes(c)) return '٠١٢٣٤٥٦٧٨٩'['₀₁₂₃₄₅₆₇₈₉'.indexOf(c)];
+      if (/[0-9]/.test(c)) return DIGITS[Number(c)];
+      return arLetter(c, style);
+    }).join('');
+  }
   return caseMode === 'lower' ? name.toLowerCase() : name.toUpperCase();
 }
 
@@ -91,8 +98,9 @@ export function localizeFunctionLabel(label: string, lang: Lang, style: LabelSty
   return `${letter}(${arg})`;
 }
 
-export function unitLabel(lang: Lang): string {
-  return lang === 'ar' ? 'سم' : 'cm';
+/** Unit label for side values. With the unitless system, this returns empty (no cm/m/km shown). */
+export function unitLabel(_lang: Lang): string {
+  return '';
 }
 
 export function formatNumber(n: number): string {

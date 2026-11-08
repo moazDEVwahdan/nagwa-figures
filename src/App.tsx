@@ -4,7 +4,8 @@ import { Preview } from './components/Preview';
 import { Sidebar } from './components/Sidebar';
 import { Tooltip } from './components/Tooltip';
 import { exportZip } from './core/exportImage';
-import type { Lang, MeasureUnit } from './core/types';
+import type { Lang, LengthRange } from './core/types';
+import { LENGTH_TOOLTIP } from './core/paper';
 import { useStore } from './core/store';
 import { AUTOSAVE_KEY } from './core/project';
 import { installBatchTracking, loadWorkspaceText, workspaceText, useBatchStore } from './core/batch';
@@ -90,7 +91,7 @@ function ExportMenu() {
       const s = useStore.getState();
       const data = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
       const name = s.fileName.trim() || 'figure';
-      await exportZip(data, { fileName: name, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, unit: s.unit }, name, ratio);
+      await exportZip(data, { fileName: name, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels, lengthRange: s.lengthRange }, name, ratio);
       setOpen(false);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -113,7 +114,7 @@ function ExportMenu() {
             </div>
           </div>
           <button className="btn primary wide" disabled={busy} onClick={() => void run()}>
-            {busy ? 'Working…' : 'PNG, SVG, TikZ, JSON'}
+            {busy ? 'Working…' : 'PNG, SVG, PDF, JSON'}
           </button>
           {err && <div className="warn">{err}</div>}
         </div>
@@ -173,7 +174,7 @@ export default function App() {
   const [freePick, setFreePick] = useState(false);
   const [growBy, setGrowBy] = useState('80');
   const [growDir, setGrowDir] = useState<'left' | 'right' | 'up' | 'down'>('right');
-  const unit = useStore((s) => s.unit);
+  const lengthRange = useStore((s) => s.lengthRange);
   const { undo, redo, fit, setTheme, setFileName, setLockAll, resetLabels } = useStore.getState();
 
   useEffect(()=>restoreCustom(),[]);
@@ -250,7 +251,7 @@ export default function App() {
             </Tooltip>
           <Tooltip tip="Undo (Ctrl+Z)" side="bottom"><button className="icon-btn" disabled={!canUndo} onClick={undo}>↶</button></Tooltip>
           <Tooltip tip="Redo (Ctrl+Y)" side="bottom"><button className="icon-btn" disabled={!canRedo} onClick={redo}>↷</button></Tooltip>
-          <Tooltip tip="Crop the image on all four sides to the figure, its labels and constructions. Does not reset to the default canvas size." side="bottom"><button className="btn" onClick={fit}>Fit</button></Tooltip>
+          <Tooltip tip="Crop each language to its own ink. The canvas size and the style line and text sizes stay as they are." side="bottom"><button className="btn" onClick={fit}>Fit</button></Tooltip>
           <Tooltip tip={lockAll ? 'All labels are locked, so nothing can be dragged by accident. Click to unlock all. (Each shape can also be locked on its own in the right panel.)' : 'Labels can be dragged. Click to lock all of them.'} side="bottom">
             <button className={`btn lock ${lockAll ? 'on' : ''}`} onClick={() => setLockAll(!lockAll)}>{lockAll ? '🔒 Locked' : '🔓 Unlocked'}</button>
           </Tooltip>
@@ -261,11 +262,13 @@ export default function App() {
           <Tooltip tip="Light / dark interface (figures stay white)" side="bottom">
             <button className="icon-btn" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}>{theme === 'light' ? '☾' : '☀'}</button>
           </Tooltip>
-          <div className="chips" role="group" aria-label="Measurement unit">
-            {(['cm', 'm', 'km'] as MeasureUnit[]).map((u) => (
-              <button key={u} type="button" className={`chip sm ${unit === u ? 'on' : ''}`} onClick={() => useStore.getState().setUnit(u)}>{u === 'cm' ? 'cm' : u === 'm' ? 'm' : 'km'}</button>
-            ))}
-          </div>
+          <Tooltip tip={LENGTH_TOOLTIP.en} side="bottom">
+            <div className="chips" role="group" aria-label={LENGTH_TOOLTIP.en} title={LENGTH_TOOLTIP.ar}>
+              {(['1-100', '101-1000'] as LengthRange[]).map((r) => (
+                <button key={r} type="button" className={`chip sm ${lengthRange === r ? 'on' : ''}`} onClick={() => useStore.getState().setLengthRange(r)}>{r}</button>
+              ))}
+            </div>
+          </Tooltip>
           <Tooltip tip="Zoom one language and add canvas space in a single direction" side="bottom">
             <button className={`btn ${freeLang ? 'on' : ''}`} aria-pressed={!!freeLang} onClick={() => { if (freeLang) { setFreeLang(null); setFreePick(false); } else setFreePick((v) => !v); }}>{freeLang ? 'Exit free view' : 'Free view'}</button>
           </Tooltip>
