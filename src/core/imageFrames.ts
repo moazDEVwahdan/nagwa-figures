@@ -17,11 +17,13 @@ export interface ImageFrame {
 }
 
 export const CANVAS_MIN = 200;
+/** No working limit: each orientation starts from its default size and the user can enlarge it. This is only a sanity bound. */
+export const CANVAS_MAX = 4000;
 
 export const IMAGE_FRAMES: ImageFrame[] = [
-  { id: 'portrait', orient: 'portrait', label: 'Portrait', w: 200, h: 250, maxW: 350, maxH: 360 },
-  { id: 'landscape', orient: 'landscape', label: 'Landscape', w: 250, h: 200, maxW: 360, maxH: 350 },
-  { id: 'square', orient: 'square', label: 'Square', w: 200, h: 200, maxW: 360, maxH: 360 },
+  { id: 'portrait', orient: 'portrait', label: 'Portrait', w: 200, h: 250, maxW: CANVAS_MAX, maxH: CANVAS_MAX },
+  { id: 'landscape', orient: 'landscape', label: 'Landscape', w: 250, h: 200, maxW: CANVAS_MAX, maxH: CANVAS_MAX },
+  { id: 'square', orient: 'square', label: 'Square', w: 200, h: 200, maxW: CANVAS_MAX, maxH: CANVAS_MAX },
 ];
 
 export const QUESTION_PORTRAIT = IMAGE_FRAMES[0];
@@ -70,9 +72,7 @@ export function canvasLimitError(w: number, h: number): string | null {
 }
 
 export function limitText(frame: ImageFrame): string {
-  if (frame.orient === 'portrait') return `Portrait: default ${frame.w}×${frame.h} px. Width at most ${frame.maxW} px, height at most ${frame.maxH} px.`;
-  if (frame.orient === 'landscape') return `Landscape: default ${frame.w}×${frame.h} px. Width at most ${frame.maxW} px, height at most ${frame.maxH} px.`;
-  return `Square: default ${frame.w}×${frame.h} px. At most ${frame.maxW}×${frame.maxH} px.`;
+  return `${frame.label}: default ${frame.w}×${frame.h} px. You can make it larger.`;
 }
 
 export function growRoom(w: number, h: number, dir: GrowDir): { room: number; max: number; axis: 'width' | 'height' } {

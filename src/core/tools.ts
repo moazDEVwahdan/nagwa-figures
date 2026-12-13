@@ -4,6 +4,7 @@ import { sub3, mul3, unit3, length3, foot3, perpendicular3, solidHits, unproject
 import { targetScenePos } from './angleSnap';
 import { lineCircleTs } from './intersections';
 import { fromUnits, geometryOf, newFreePathShape, newShape, sitOnPoint, toUnits, uid } from './scene';
+import { lengthText, ratioOf } from './lengths';
 import type { ConLine, ConMark, ConPoint, ConstructionPlane, PointDef, Ref, SceneData, ShapeInstance, Vec } from './types';
 import {
   boundaryHits,
@@ -62,6 +63,10 @@ export interface ToolOpts {
   angleText: string;
   /** Segment tool: a typed length (real units). When above 0 the first click starts a line of this length at `angle`. */
   length: number;
+  /** Dimension line: distance from the measured side (units), side (1 = left of the direction a→b) and text (empty = the length). */
+  dimOffset: number;
+  dimSide: 1 | -1;
+  dimText: string;
   forceVec?: boolean;
   angleFill: boolean;
   angleColor?: string;
@@ -90,6 +95,9 @@ export const DEFAULT_OPTS: ToolOpts = {
   attachSize: 3,
   angleText: '',
   length: 0,
+  dimOffset: 0.6,
+  dimSide: 1,
+  dimText: '',
   angleFill: false,
 };
 
@@ -671,6 +679,31 @@ export const TOOLS: ToolDef[] = [
     }),
   },
   {
+    id: 'dimension',
+    label: 'Dimension line',
+    group: 'Lines',
+    tip: 'Show the length of a side: click its two ends. A line with an arrow at each end and the number in the middle is drawn beside it (set the distance, side and text in the options).',
+    steps: ['point', 'point'],
+    prompts: ['Click one end of the side', 'Click the other end'],
+    run: (d, [t1, t2], o) => run(d, (b) => {
+      const ra = targetRef(b, t1, true), rb = targetRef(b, t2, true);
+      const A = b.pos(ra), B = b.pos(rb), len = vlen(vsub(B, A));
+      if (len < b.tol) fail('The two points are the same point.');
+      const ang = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI, off = Math.max(0, o.dimOffset || 0);
+      let a2 = ra, b2 = rb;
+      if (off > 0) {
+        a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
+        b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
+        b.addLine(ra, a2, { silent: true });
+        b.addLine(rb, b2, { silent: true });
+      }
+      const text = o.dimText.trim() || lengthText(len * ratioOf(d));
+      const l: ConLine = { id: uid(), a: a2, b: b2, dashed: false, arrow: 'both', weight: 1, dim: true, label: { text, unit: false } };
+      b.lines.push(l);
+      b.data = { ...b.data, lines: [...b.data.lines, l] };
+    }),
+  },
+  {
     id:'arc',
     label:'Circular arc',
     group:'Lines',
@@ -1163,6 +1196,6 @@ export function stepHint(step: StepKind): string {
   }
 }
 
-export const GLOBAL_TOOLS = ['draw-force', 'segment', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
+export const GLOBAL_TOOLS = ['draw-force', 'segment', 'dimension', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
 /** Line / Force / circular / polyline tiles in Shapes → Lines (not listed again under Constructions). */
-export const SHAPE_LINE_TOOLS = ['segment', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];
+export const SHAPE_LINE_TOOLS = ['segment', 'dimension', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];

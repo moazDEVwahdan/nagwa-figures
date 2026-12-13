@@ -112,6 +112,8 @@ export interface ShapeInstance {
   pathClosed?: boolean;
   pathCurved?: boolean;
   pathDashed?: boolean;
+  /** Real length typed for this free line (length units). The image ratio keeps it exact. */
+  typedLength?: number;
 }
 
 /** A reference to a point: shape vertex, circle centre, or a construction point. */
@@ -191,6 +193,8 @@ export interface ConLine {
   heads?: 1 | 2;
   /** Perpendicular end bars at both ends (dimension line). */
   caps?: boolean;
+  /** Dimension line: two arrows with the label in a gap at the middle. */
+  dim?: boolean;
   /** Force symbol drawn with a vector arrow accent (F⃗ / ق⃗). */
   vec?: boolean;
   /** Where the force symbol sits: at the arrow tip (default), middle or start of the line. */

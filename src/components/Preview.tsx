@@ -1,8 +1,8 @@
 import { axisTick, unprojectAxes, projectAxes } from '../core/axes';
 import { pickAxisCoordinate } from '../core/axisActions';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { alongAngle, cardinalGuide, extraGuideAngles, sceneAngle, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
-import { drawnLength, lengthText, measureScene, parseLength, ratioOf, tierRatio } from '../core/lengths';
+import { cardinalGuide, extraGuideAngles, sceneAngle, snapTargetToGuides, targetScenePos } from '../core/angleSnap';
+import { lengthText, measureScene, parseLengthAngle, ratioOf } from '../core/lengths';
 import { useLengthUi } from '../core/lengthUi';
 import { fromUnits, geometryOf, toUnits, placeShape, shapeForLang } from '../core/scene';
 import { useStore } from '../core/store';
@@ -97,24 +97,24 @@ function parseRef(s: string | null): Ref | null {
 const LIVE_PREVIEWS = new Set<symbol>();
 
 /** Optional box that opens after the first point of a Line (turned on in Shapes → Lengths): type a length such as 3.5 or 7/2 and press Enter. */
-function LengthPrompt({ active, onSubmit }: { active: boolean; onSubmit: (real: number) => void }) {
+function LengthPrompt({ active, onSubmit }: { active: boolean; onSubmit: (real: number, angle?: number) => void }) {
   const on = useLengthUi((u) => u.promptAfterFirst);
   const [text, setText] = useState('');
   const [closed, setClosed] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { setText(''); setClosed(false); if (active && on) window.setTimeout(() => ref.current?.focus(), 0); }, [active, on]);
   if (!active || !on || closed) return null;
-  const go = () => { const v = parseLength(text); if (v === null) return; onSubmit(v); };
+  const go = () => { const v = parseLengthAngle(text); if (v === null) return; onSubmit(v.length, v.angle); };
   return (
     <div className="length-prompt" style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 50, background: '#fff', border: '1px solid #4f6bed', borderRadius: 8, padding: '8px 10px', boxShadow: '0 4px 16px rgba(0,0,0,.18)', display: 'flex', gap: 8, alignItems: 'center' }} onPointerDown={(e) => e.stopPropagation()}>
       <span style={{ fontSize: 13 }}>Length</span>
-      <input ref={ref} aria-label="Line length" inputMode="decimal" value={text} placeholder="e.g. 3.5 or 7/2" style={{ width: 110 }} onChange={(e) => setText(e.target.value)}
+      <input ref={ref} aria-label="Line length" inputMode="decimal" value={text} placeholder="length or length-angle: 5-30" style={{ width: 110 }} onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
           /* Shift is held to snap the angle, which turns 5 into % and / into ?. Insert the plain character instead. */
           if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
             const dm = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
-            const ch = dm ? dm[1] : e.code === 'Period' || e.code === 'NumpadDecimal' ? '.' : e.code === 'Comma' ? ',' : e.code === 'Slash' || e.code === 'NumpadDivide' ? '/' : '';
+            const ch = dm ? dm[1] : e.code === 'Minus' || e.code === 'NumpadSubtract' ? '-' : e.code === 'Period' || e.code === 'NumpadDecimal' ? '.' : e.code === 'Comma' ? ',' : e.code === 'Slash' || e.code === 'NumpadDivide' ? '/' : '';
             if (ch) {
               e.preventDefault();
               const el = e.currentTarget, a0 = el.selectionStart ?? text.length, b0 = el.selectionEnd ?? text.length;
@@ -125,7 +125,7 @@ function LengthPrompt({ active, onSubmit }: { active: boolean; onSubmit: (real: 
           }
           if (e.key === 'Enter') { e.preventDefault(); go(); } else if (e.key === 'Escape') { e.preventDefault(); setClosed(true); }
         }} />
-      <button className="btn primary sm" disabled={parseLength(text) === null} onClick={go}>Draw</button>
+      <button className="btn primary sm" disabled={parseLengthAngle(text) === null} onClick={go}>Draw</button>
       <button className="btn sm" onClick={() => setClosed(true)}>Hide</button>
     </div>
   );
@@ -436,19 +436,19 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
     return () => { LIVE_PREVIEWS.delete(id); window.removeEventListener('preview-owner', upd); window.dispatchEvent(new Event('preview-owner')); };
   }, []);
   /** Draw the line being started with a typed real length, in the direction the guide last showed. */
-  const commitTyped = useCallback((real: number) => {
+  const commitTyped = useCallback((real: number, angle?: number) => {
     const st = useStore.getState();
     if (st.tool !== 'segment' || st.picks.length !== 1) return;
     if (!(real > 0)) { st.notify('error', 'Type a length greater than 0.'); return; }
-    const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
-    const origin = targetScenePos(data, st.picks[0]);
-    if (!origin) return;
-    const ratio = st.style.lengthRatio ?? tierRatio(real);
-    if (!st.style.lengthRatio) st.setStyle({ lengthRatio: ratio });
-    const h = lastTip.current ?? hover.current;
-    const deg = h ? sceneAngle(origin, fromPx(data, h)) : 0;
-    const tip = alongAngle(origin, deg, drawnLength(real, ratio));
-    st.pickTarget({ kind: 'world', x: tip.x, y: tip.y });
+    let deg = angle;
+    if (deg === undefined) {
+      const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
+      const origin = targetScenePos(data, st.picks[0]);
+      if (!origin) return;
+      const h = lastTip.current ?? hover.current;
+      deg = h ? sceneAngle(origin, fromPx(data, h)) : 0;
+    }
+    st.typeSegment(real, deg);
   }, []);
   const typedBuffer = useLengthUi((u) => u.buffer);
   useEffect(() => { refreshGuide(false); }, [typedBuffer, refreshGuide]);
@@ -465,12 +465,14 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       /* e.code, not e.key: with Shift held the key reports "!" or "@" instead of the digit. */
       const dm = /^(?:Digit|Numpad)([0-9])$/.exec(e.code), dot = e.code === 'Period' || e.code === 'NumpadDecimal';
       if (dm || dot) { const ch = dm ? dm[1] : '.'; e.preventDefault(); if (ch !== '.' || !ui.buffer.includes('.')) ui.setBuffer((ui.buffer + ch).slice(0, 8)); return; }
+      if ((e.code === 'Minus' || e.code === 'NumpadSubtract') && ui.buffer && !ui.buffer.includes('-')) { e.preventDefault(); ui.setBuffer(ui.buffer + '-'); return; }
       if (e.key === 'Backspace' && ui.buffer) { e.preventDefault(); ui.setBuffer(ui.buffer.slice(0, -1)); return; }
       if (e.key === 'Enter' && ui.buffer) {
         e.preventDefault();
-        const real = Number(ui.buffer);
+        const parsed = parseLengthAngle(ui.buffer);
         ui.setBuffer('');
-        commitTyped(real);
+        if (!parsed) { st.notify('error', 'Type a length such as 5 or 5-30 (length-angle).'); return; }
+        commitTyped(parsed.length, parsed.angle);
       }
     };
     window.addEventListener('keydown', onKey);

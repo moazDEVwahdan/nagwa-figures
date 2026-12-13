@@ -9,7 +9,7 @@ import type { AnchorKey, DrawingKit, Lang, ProjectSettings, Vec, CanvasSize, Con
 import { lockedPaperInk } from './paper';
 import { cropViewBox, inkBoundsPx } from './crop';
 import { growRoom } from './imageFrames';
-import { typedSegmentTarget } from './lengths';
+import { bestRatio, rescaleTarget, rescaleTyped, typedEnd, typedShapes } from './lengths';
 import { setLatinInArabic } from './labels';
 import { CHART_CANVAS } from './charts';
 import './crop';
@@ -68,6 +68,10 @@ interface Store extends SceneData {
   insertScene: (scene: SceneData) => void;
   removeShape: (id: string) => void;
   duplicateShape: (id: string) => void;
+  copyShape: (id?: string) => void;
+  pasteShape: () => void;
+  /** Finish the Line being drawn (first point picked) with a typed real length at `deg` degrees. Lengths from different ranges re-fit the image ratio. */
+  typeSegment: (real: number, deg: number) => void;
   select: (id: string | null) => void;
   /** Move a layer forward (+1, drawn later) or backward (-1). */
   reorderShape: (id: string, dir: 1 | -1) => void;
@@ -141,6 +145,8 @@ const initial: SceneData = {
 };
 
 let noticeCounter = 0;
+
+let shapeClipboard: ShapeInstance | null = null;
 
 export const useStore = create<Store>((set, get) => {
   const push = () => {
@@ -293,6 +299,53 @@ export const useStore = create<Store>((set, get) => {
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
       const placed = placeOnTop(d.shapes, copy);
       set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool:null, tool:null, picks:[] });
+    },
+    copyShape: (id) => {
+      const src = get().shapes.find((x) => x.id === (id ?? get().selectedId));
+      if (!src) { get().notify('info', 'Select a shape first, then press Ctrl+C.'); return; }
+      shapeClipboard = JSON.parse(JSON.stringify(src));
+      get().notify('info', 'Copied. Press Ctrl+V to paste.');
+    },
+    pasteShape: () => {
+      if (!shapeClipboard) { get().notify('info', 'Nothing copied yet. Select a shape and press Ctrl+C.'); return; }
+      const d = data();
+      push();
+      const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...shapeClipboard, id: uid(), sit: undefined }));
+      const placed = placeOnTop(d.shapes, copy);
+      set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool: null, tool: null, picks: [] });
+    },
+    typeSegment: (real, deg) => {
+      const st = get();
+      const first = st.picks[0];
+      if (st.tool !== 'segment' || st.picks.length !== 1 || !first) return;
+      if (!(real > 0)) { set({ picks: [], notice: notice('error', 'Type a length greater than 0.') }); return; }
+      const d0 = data();
+      const k0 = d0.style.lengthRatio && d0.style.lengthRatio > 0 ? d0.style.lengthRatio : 0;
+      const typed = typedShapes(d0.shapes);
+      /* A free line (not on a shape) is stored exactly and may re-fit the ratio; a line from a shape's point keeps the current ratio. */
+      const freeLine = first.kind === 'world' || first.kind === 'free' ? true : !(first.kind === 'point' && ownerOfRef(d0, first.ref));
+      let k = k0 || bestRatio([real]);
+      let pick: Target = first;
+      let shapes = d0.shapes;
+      if (freeLine && k0) {
+        const kNew = bestRatio([...typed.map((s) => s.typedLength as number), real]);
+        if (kNew !== k0 && typed.length) {
+          const f = k0 / kNew;
+          const c = { x: typed.reduce((a, s) => a + s.offset.x, 0) / typed.length, y: typed.reduce((a, s) => a + s.offset.y, 0) / typed.length };
+          push();
+          shapes = rescaleTyped(d0.shapes, f);
+          pick = rescaleTarget(first, f, c);
+          k = kNew;
+          set({ shapes, picks: [pick] });
+        }
+      }
+      const d = data();
+      const end = typedEnd(d, pick, real, deg, k);
+      if (!end) { set({ picks: [], notice: notice('error', 'Could not read the first point.') }); return; }
+      const before = new Set(d.shapes.map((s) => s.id));
+      set({ style: { ...get().style, lengthRatio: k } });
+      commitTool([pick, end]);
+      if (freeLine) set({ shapes: get().shapes.map((s) => (!before.has(s.id) && s.defId === 'free-poly' ? { ...s, typedLength: real } : s)) });
     },
     select: (id) => set({ selectedId: id, axesTool:get().axesTool?.shape===id?get().axesTool:null }),
     reorderShape: (id, dir) => {
@@ -473,10 +526,8 @@ export const useStore = create<Store>((set, get) => {
       }
       const picks = [...st.picks, t];
       if (tool.id === 'segment' && picks.length === 1 && st.toolOpts.length > 0) {
-        const r = typedSegmentTarget(data(), t, st.toolOpts.length, st.toolOpts.angle, st.style.lengthRatio);
-        if (!r) { set({ picks: [], notice: notice('error', 'Could not read that point.') }); return; }
-        if (!st.style.lengthRatio) set({ style: { ...get().style, lengthRatio: r.ratio } });
-        commitTool([t, r.target]);
+        set({ picks });
+        get().typeSegment(st.toolOpts.length, st.toolOpts.angle);
         return;
       }
       if (tool.openEnded || picks.length < tool.steps.length) {

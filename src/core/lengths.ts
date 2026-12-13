@@ -3,7 +3,7 @@ import { DEF_BY_ID } from './shapes2d';
 import { buildWorld } from './world';
 import { alongAngle, targetScenePos } from './angleSnap';
 import type { Target } from './tools';
-import type { SceneData, Vec } from './types';
+import type { SceneData, ShapeInstance, Vec } from './types';
 
 /** Length ranges and the ratio each one divides by. A typed length v is drawn as v / ratio, so every drawn length stays between about 1 and 10 units. */
 export const LENGTH_TIERS: readonly { max: number; ratio: number }[] = [
@@ -81,13 +81,48 @@ export function lengthWarnings(data: SceneData): string[] {
   return out;
 }
 
-/** End point of a segment of typed length `real` that starts at `from` and points `deg` degrees (0 = right, 90 = up). Sets the image ratio from the first typed length. */
-export function typedSegmentTarget(data: SceneData, from: Target, real: number, deg: number, ratio?: number): { target: Target; ratio: number } | null {
+const LADDER = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+
+/** Best ratio for a set of real lengths drawn together. One range keeps its table ratio; lengths from different ranges get the ratio that keeps every line readable (about 1 to 10 units). */
+export function bestRatio(reals: number[]): number {
+  const v = reals.filter((x) => x > 0);
+  if (!v.length) return 1;
+  const mx = Math.max(...v), mn = Math.min(...v), tier = tierRatio(mx);
+  if (mn / tier >= 1) return tier;
+  const cost = (k: number) => v.reduce((c, x) => { const d = x / k; return c + Math.max(0, 1 - d) ** 2 + Math.max(0, d - 10) ** 2; }, 0);
+  let best = tier, bc = cost(tier);
+  for (const k of LADDER) { const c = cost(k); if (c < bc - 1e-9 || (Math.abs(c - bc) < 1e-9 && Math.abs(Math.log(k / tier)) < Math.abs(Math.log(best / tier)))) { best = k; bc = c; } }
+  return best;
+}
+
+export const typedShapes = (shapes: ShapeInstance[]) => shapes.filter((s) => (s.typedLength ?? 0) > 0);
+
+/** Scale the typed free lines by f about their common centre so every typed length stays exact under a new ratio. */
+export function rescaleTyped(shapes: ShapeInstance[], f: number): ShapeInstance[] {
+  const t = typedShapes(shapes);
+  if (!t.length || Math.abs(f - 1) < 1e-12) return shapes;
+  const c = { x: t.reduce((a, s) => a + s.offset.x, 0) / t.length, y: t.reduce((a, s) => a + s.offset.y, 0) / t.length };
+  return shapes.map((s) => ((s.typedLength ?? 0) > 0 ? { ...s, scale: s.scale * f, offset: { x: c.x + (s.offset.x - c.x) * f, y: c.y + (s.offset.y - c.y) * f } } : s));
+}
+
+/** World position of a first pick after typed lines were rescaled (only a loose world point moves; points on shapes follow their shape). */
+export const rescaleTarget = (t: Target, f: number, c: Vec): Target => (t.kind === 'world' ? { kind: 'world', x: c.x + (t.x - c.x) * f, y: c.y + (t.y - c.y) * f } : t);
+
+/** End point of a segment of typed length `real` that starts at `from` and points `deg` degrees (0 = right, 90 = up), drawn at ratio `k`. */
+export function typedEnd(data: SceneData, from: Target, real: number, deg: number, k: number): Target | null {
   const o = targetScenePos(data, from);
   if (!o || !(real > 0)) return null;
-  const k = ratio && ratio > 0 ? ratio : tierRatio(real);
   const tip = alongAngle(o, deg, drawnLength(real, k));
-  return { target: { kind: 'world', x: tip.x, y: tip.y }, ratio: k };
+  return { kind: 'world', x: tip.x, y: tip.y };
+}
+
+/** "3.5", "7/2", or length and angle together: "5-30" (length 5, angle 30°). */
+export function parseLengthAngle(text: string): { length: number; angle?: number } | null {
+  const t = text.trim().replace(/[\u2013\u2014\u2212]/g, '-');
+  const m = /^(.*?)\s*-\s*(\d+(?:[.,]\d+)?)$/.exec(t);
+  if (!m) { const l = parseLength(t); return l === null ? null : { length: l }; }
+  const l = parseLength(m[1]), a = Number(m[2].replace(',', '.'));
+  return l === null || !Number.isFinite(a) ? null : { length: l, angle: a };
 }
 
 /** A typed length: 3.5, 3,5 or a fraction such as 7/2. Null when it is not a positive number. */

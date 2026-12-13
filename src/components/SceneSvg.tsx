@@ -361,6 +361,12 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       drawn.push(<path key={`cl${l.id}`} d={`M${a.x} ${a.y} A${radius} ${radius} 0 ${theta>Math.PI?1:0} ${(l.arcSide??1)>0?0:1} ${b.x} ${b.y}`} fill="none" {...lineStroke} strokeDasharray={dash}/>);
     }else if(l.curve==='spline'){
       drawn.push(<path key={`cl${l.id}`} d={catmull(splinePts(l,a,b))} fill="none" {...lineStroke} strokeDasharray={dash} strokeLinejoin="round"/>);
+    }else if(l.dim&&l.label.text.trim()){
+      /* Dimension line: the number sits in a gap in the middle, the arrows point at the ends. */
+      const dtext=localizeText(l.label.text.trim(),lang,st),dfs=sizeFor(ownerOfRef(data,l.a))*0.9,len=Math.hypot(b.x-a.x,b.y-a.y);
+      const half=Math.min(len/2-st.stroke*ARROW_TO_STROKE*0.5,estW(dtext,dfs)/2+dfs*0.3),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+      const g1=add(mid,e,-Math.max(0,half)),g2=add(mid,e,Math.max(0,half));
+      drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={g1.x} y2={g1.y} {...lineStroke}/>,<line key={`cl2${l.id}`} x1={g2.x} y1={g2.y} x2={b.x} y2={b.y} {...lineStroke}/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
     const m=st.stroke*ARROW_TO_STROKE;
     const arrow=(tip:Vec,dir:Vec,key:string)=>{
@@ -387,7 +393,7 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const own = ownerOfRef(data, l.a);
       const fs = sizeFor(own) * 0.9;
       texts.push(
-        <Txt key={`ct${l.id}`} color={ink} pos={nzV(l.nudgeByLang?.[lang] ?? l.nudge, placeLabel(mid, nrm, estW(text, fs), fs * 0.8, { segs: obs.segs.filter(([p, q]) => !(p === a && q === b)), circles: obs.circles }, taken))}
+        <Txt key={`ct${l.id}`} color={ink} pos={nzV(l.nudgeByLang?.[lang] ?? l.nudge, l.dim ? mid : placeLabel(mid, nrm, estW(text, fs), fs * 0.8, { segs: obs.segs.filter(([p, q]) => !(p === a && q === b)), circles: obs.circles }, taken))}
           text={text} lang={lang} size={fs} interactive={interactive} locked={lockedFor(own)} owner={own} con={`line:${l.id}`} />,
       );
     }

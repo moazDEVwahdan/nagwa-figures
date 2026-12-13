@@ -79,6 +79,7 @@ const ANGLES = [0, 30, 45, 60, 90, 120, 135, 150, 180];
 const OPTION_TITLES: Record<string, string> = {
   'rel-point': 'Direction & distance',
   segment: 'Line style',
+  dimension: 'Dimension line',
   perp: 'Foot placement',
   altitude: 'Foot placement',
   extend: 'Extension',
@@ -135,6 +136,13 @@ function ToolOptions({ group }: { group: ToolGroup }) {
           <Tooltip tip="Or click the destination on the canvas. Hold Shift while moving to snap to 0° / 45° / 90° / 135° …">
             <label className="check"><input type="checkbox" checked={o.hit} onChange={(e) => set({ hit: e.target.checked })} />Stop where it meets the figure</label>
           </Tooltip>
+        </>
+      )}
+      {tool === 'dimension' && (
+        <>
+          <Tooltip tip="Distance (in drawing units) between the side and its dimension line. 0 puts the arrows right on the side."><label className="field"><span>Distance from the side</span><input type="number" aria-label="Dimension line distance" min={0} step={0.1} value={o.dimOffset} onChange={(e) => set({ dimOffset: Math.max(0, Number(e.target.value) || 0) })} /></label></Tooltip>
+          <label><span>Side</span><select aria-label="Dimension line side" value={o.dimSide} onChange={(e) => set({ dimSide: Number(e.target.value) === -1 ? -1 : 1 })}><option value={1}>Left of the click order</option><option value={-1}>Right of the click order</option></select></label>
+          <Tooltip tip="Empty = the length of the side. Type x, a number or any text to show instead."><label className="field"><span>Text</span><input type="text" aria-label="Dimension line text" value={o.dimText} placeholder="length" onChange={(e) => set({ dimText: e.target.value })} /></label></Tooltip>
         </>
       )}
       {(tool === 'segment'||tool==='force-line'||tool==='draw-force') && (
@@ -223,7 +231,7 @@ const ROUND_SOLIDS = ['solid-cylinder', 'solid-cone', 'solid-sphere'];
 function toolsFor(shape: ShapeInstance): string[] {
   const def = SHAPE_DEFS.find((d) => d.id === shape.defId);
   const points = ['side-point', 'free-point', 'rel-point'];
-  const lines = ['segment', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
+  const lines = ['segment', 'dimension', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
   if (!def || def.kind === 'axes' || def.kind === 'chart' || def.kind === 'caption') return [];
   const mechExtras=['force-line',...(['mech-ground'].includes(shape.defId)?['attach-wall','attach-particle','attach-block']:[]),...(['mech-rod'].includes(shape.defId)?['attach-hinge','attach-particle','attach-block']:[]),...(['mech-wedge','mech-planes'].includes(shape.defId)?['attach-particle','attach-block']:[])];
   if(def.kind==='mechanics'){
@@ -231,7 +239,7 @@ function toolsFor(shape: ShapeInstance): string[] {
     const list = [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,'angle-mark',...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
     return list.includes('mark') ? list : [...list, 'mark'];
   }
-  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark', 'angle-mark'];
+  if (def.kind === 'circle') return [...points, 'segment','dimension','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark', 'angle-mark'];
   const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line', ...(def.kind === 'solid' ? [] : ['angle-mark'])];
   if (def.kind === 'triangle') return [...withSides, 'altitude', 'median'];
   if (def.kind === 'solid') {
@@ -285,6 +293,12 @@ export function Sidebar() {
           <span>Line</span>
         </button>
       </Tooltip>
+      <Tooltip tip={TOOL_BY_ID.dimension.tip}>
+        <button data-tool="dimension" className={`tile ${tool==='dimension'?'on':''}`} onClick={()=>startLineTool('dimension')}>
+          <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M3 12h5M16 12h5M3 12l3-2.5M3 12l3 2.5M21 12l-3-2.5M21 12l-3 2.5M3 7v10M21 7v10"/></svg>
+          <span>Dimension line</span>
+        </button>
+      </Tooltip>
       <Tooltip tip={TOOL_BY_ID['draw-force'].tip}>
         <button data-tool="draw-force" className={`tile ${tool==='draw-force'?'on':''}`} onClick={()=>startLineTool('draw-force')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
@@ -320,7 +334,7 @@ export function Sidebar() {
     <>
       <div className="chips canvas-orients">
         {IMAGE_FRAMES.map((f) => (
-          <Tooltip key={f.id} tip={`${f.w} × ${f.h} px · max ${f.maxW} × ${f.maxH}`} side="bottom">
+          <Tooltip key={f.id} tip={`Default ${f.w} × ${f.h} px`} side="bottom">
             <button type="button" className={`chip ${picked.id === f.id ? 'on' : ''}`} aria-pressed={picked.id === f.id} onClick={() => chooseFrame(f)}>
               {f.label}
             </button>

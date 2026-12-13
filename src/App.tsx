@@ -224,6 +224,12 @@ export default function App() {
       } else if (mod && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         st.redo();
+      } else if (mod && e.key.toLowerCase() === 'c' && st.selectedId) {
+        e.preventDefault();
+        st.copyShape();
+      } else if (mod && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        st.pasteShape();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && st.selectedId) {
         e.preventDefault();
         st.removeShape(st.selectedId);
