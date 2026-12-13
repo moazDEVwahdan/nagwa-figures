@@ -153,6 +153,7 @@ export function renderSymbol(input: string): string {
 const STRETCHED = new Set(['ج', 'ح', 'خ', 'ه']);
 export const VERTEX_AR_LETTERS = [
   ALEF_LOOP,
+  '\u{1EE80}', // the second alif on the letter sheet (\alefl, U+1EE80); ALEF_LOOP above is \alef (U+1EE00)
   'أ',
   ...'بجدهوزحطيكلمنسعفصقرشتثخذضظغ'.split('').flatMap((c) => (STRETCHED.has(c) ? [toMathLetter(c), `${c}ـ`] : [toMathLetter(c)])),
   'ء',
