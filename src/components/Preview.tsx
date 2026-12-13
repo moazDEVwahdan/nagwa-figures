@@ -22,7 +22,8 @@ type Drag =
   | { mode: 'scale'; id: string; dist0: number; scale0: number; scaleX0: number; scaleY0: number; center: Vec; start: Vec; ok?: { scale: number; scaleX: number; scaleY: number } }
   | { mode: 'rotate'; id: string; angle0: number; rotation0: number; center: Vec }
   | { mode: 'label'; id: string; key: string; start: Vec; nudge: Vec }
-  | { mode: 'conLabel'; kind: 'point' | 'line'; id: string; start: Vec; nudge: Vec };
+  | { mode: 'conLabel'; kind: 'point' | 'line'; id: string; start: Vec; nudge: Vec }
+  | { mode: 'dim'; id: string; start: Vec; angle: number; dist0: number };
 
 const DRAG_THRESHOLD_PX = 5; // screen pixels the pointer must travel before anything moves
 
@@ -346,6 +347,12 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       if(handle.getAttribute('data-handle')==='rotate'){
         d={mode:'rotate',id:s.id,angle0:Math.atan2(-(p.y-center.y),p.x-center.x)*180/Math.PI,rotation0:s.rotation,center};
       }else d = { mode: 'scale', id: s.id, dist0: Math.max(Math.hypot(p.x - center.x, p.y - center.y), 1), scale0: s.scale, scaleX0: s.scaleX ?? 1, scaleY0: s.scaleY ?? 1, center, start: p };
+    } else if (target.closest('[data-dim-line]') && !conEl) {
+      /* A dimension line slides along the normal of the side it measures, to either side. */
+      const dl = st.lines.find((x) => x.id === target.closest('[data-dim-line]')!.getAttribute('data-dim-line'));
+      const pa = dl && 'p' in dl.a ? st.points.find((q) => q.id === (dl.a as { p: string }).p) : undefined;
+      if (!dl || !pa || pa.def.t !== 'offset') return;
+      d = { mode: 'dim', id: dl.id, start: p, angle: (pa.def.angle * Math.PI) / 180, dist0: pa.def.dist };
     } else if (conEl) {
       if (labelLocked(conEl)) return lockMsg();
       const [kind, id] = (conEl.getAttribute('data-con') ?? '').split(':');
@@ -537,6 +544,9 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
         patch = { offset: { x: d.off.x + sx / vs, y: d.off.y - sy / vs }, langShift: { ar: shift('ar'), en: shift('en') } };
       }
       st.dragShape(d.id, patch as Partial<import('../core/types').ShapeInstance>);
+    } else if (d.mode === 'dim') {
+      const along = ((p.x - d.start.x) / st.viewScale) * Math.cos(d.angle) + (-(p.y - d.start.y) / st.viewScale) * Math.sin(d.angle);
+      st.dragDimLine(d.id, d.dist0 + along);
     } else if (d.mode === 'scale') {
       const clamp = (v: number) => Math.min(1e7, Math.max(0.1, v));
       let want: { scale: number; scaleX: number; scaleY: number } | null = null;

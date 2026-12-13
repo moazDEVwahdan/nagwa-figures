@@ -80,6 +80,7 @@ const OPTION_TITLES: Record<string, string> = {
   'rel-point': 'Direction & distance',
   segment: 'Line style',
   dimension: 'Dimension line',
+  'circle-through': 'Circle through points',
   perp: 'Foot placement',
   altitude: 'Foot placement',
   extend: 'Extension',
@@ -136,6 +137,12 @@ function ToolOptions({ group }: { group: ToolGroup }) {
           <Tooltip tip="Or click the destination on the canvas. Hold Shift while moving to snap to 0° / 45° / 90° / 135° …">
             <label className="check"><input type="checkbox" checked={o.hit} onChange={(e) => set({ hit: e.target.checked })} />Stop where it meets the figure</label>
           </Tooltip>
+        </>
+      )}
+      {tool === 'circle-through' && (
+        <>
+          <p className="muted small">Click the points it must pass through. Two points = the ends of a diameter. Three or more must lie on one circle. Press Enter or Finish.</p>
+          <button type="button" className="btn ghost wide" onClick={() => useStore.getState().finishOpenTool()}>Finish</button>
         </>
       )}
       {tool === 'dimension' && (
@@ -231,7 +238,7 @@ const ROUND_SOLIDS = ['solid-cylinder', 'solid-cone', 'solid-sphere'];
 function toolsFor(shape: ShapeInstance): string[] {
   const def = SHAPE_DEFS.find((d) => d.id === shape.defId);
   const points = ['side-point', 'free-point', 'rel-point'];
-  const lines = ['segment', 'dimension', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
+  const lines = ['segment', 'dimension', 'circle-through', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
   if (!def || def.kind === 'axes' || def.kind === 'chart' || def.kind === 'caption') return [];
   const mechExtras=['force-line',...(['mech-ground'].includes(shape.defId)?['attach-wall','attach-particle','attach-block']:[]),...(['mech-rod'].includes(shape.defId)?['attach-hinge','attach-particle','attach-block']:[]),...(['mech-wedge','mech-planes'].includes(shape.defId)?['attach-particle','attach-block']:[])];
   if(def.kind==='mechanics'){
@@ -239,7 +246,7 @@ function toolsFor(shape: ShapeInstance): string[] {
     const list = [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,'angle-mark',...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
     return list.includes('mark') ? list : [...list, 'mark'];
   }
-  if (def.kind === 'circle') return [...points, 'segment','dimension','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark', 'angle-mark'];
+  if (def.kind === 'circle') return [...points, 'segment','dimension','circle-through','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark', 'angle-mark'];
   const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line', ...(def.kind === 'solid' ? [] : ['angle-mark'])];
   if (def.kind === 'triangle') return [...withSides, 'altitude', 'median'];
   if (def.kind === 'solid') {
@@ -297,6 +304,12 @@ export function Sidebar() {
         <button data-tool="dimension" className={`tile ${tool==='dimension'?'on':''}`} onClick={()=>startLineTool('dimension')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M3 12h5M16 12h5M3 12l3-2.5M3 12l3 2.5M21 12l-3-2.5M21 12l-3 2.5M3 7v10M21 7v10"/></svg>
           <span>Dimension line</span>
+        </button>
+      </Tooltip>
+      <Tooltip tip={TOOL_BY_ID['circle-through'].tip}>
+        <button data-tool="circle-through" className={`tile ${tool==='circle-through'?'on':''}`} onClick={()=>startLineTool('circle-through')}>
+          <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><circle cx={12} cy={12} r={8}/><circle cx={12} cy={4} r={1.4} fill="currentColor"/><circle cx={19} cy={15} r={1.4} fill="currentColor"/><circle cx={5} cy={15} r={1.4} fill="currentColor"/></svg>
+          <span>Circle through points</span>
         </button>
       </Tooltip>
       <Tooltip tip={TOOL_BY_ID['draw-force'].tip}>

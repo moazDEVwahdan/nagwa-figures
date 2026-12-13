@@ -690,10 +690,10 @@ export const TOOLS: ToolDef[] = [
       const A = b.pos(ra), B = b.pos(rb), len = vlen(vsub(B, A));
       if (len < b.tol) fail('The two points are the same point.');
       const ang = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI, off = Math.max(0, o.dimOffset || 0);
-      let a2 = ra, b2 = rb;
+      /* The two ends are offset points even at distance 0, so the line can be dragged sideways later. */
+      const a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
+      const b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
       if (off > 0) {
-        a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
-        b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
         b.addLine(ra, a2, { silent: true });
         b.addLine(rb, b2, { silent: true });
       }
@@ -742,6 +742,41 @@ export const TOOLS: ToolDef[] = [
     steps:['pointOrCanvas','pointOrCanvas'],
     prompts:['Click the first end of the arc','Click the second end'],
     run:(d,[a,b],o)=>run(d,x=>x.addArc(targetRef(x,a,false),targetRef(x,b,false),o.arcFraction,o.arcSide,o.dashed)),
+  },
+  {
+    id: 'circle-through',
+    label: 'Circle through points',
+    group: 'Lines',
+    tip: 'Click the points the circle must pass through, then press Enter or Finish. Two points make a circle with them as the ends of a diameter; three or more must lie on one circle. Points on one straight line, repeated points and a circle that would be too big or too small are refused.',
+    steps: ['point'],
+    prompts: ['Click the first point', 'Click the next point (Enter or Finish to draw the circle)'],
+    openEnded: true,
+    run: (d, picks, o) => run(d, (b) => {
+      if (picks.length < 2) fail('Click at least two points, then press Enter or Finish.');
+      const P = picks.map((t) => targetScenePos(d, t) ?? fail('Could not read that point.'));
+      const tol = Math.max(1e-6, b.tol);
+      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+        if (Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y) < tol) fail('Two of the chosen points are the same point.');
+      }
+      let c: Vec, r: number;
+      if (P.length === 2) {
+        c = { x: (P[0].x + P[1].x) / 2, y: (P[0].y + P[1].y) / 2 };
+        r = Math.hypot(P[0].x - P[1].x, P[0].y - P[1].y) / 2;
+      } else {
+        const [A, B, C] = P, D = 2 * (A.x * (B.y - C.y) + B.x * (C.y - A.y) + C.x * (A.y - B.y));
+        const scale = Math.max(1, Math.hypot(A.x - B.x, A.y - B.y) * Math.hypot(B.x - C.x, B.y - C.y));
+        if (Math.abs(D) < 1e-6 * scale) fail('The first three points lie on one straight line, so no circle passes through them.');
+        const a2 = A.x * A.x + A.y * A.y, b2 = B.x * B.x + B.y * B.y, c2 = C.x * C.x + C.y * C.y;
+        c = { x: (a2 * (B.y - C.y) + b2 * (C.y - A.y) + c2 * (A.y - B.y)) / D, y: (a2 * (C.x - B.x) + b2 * (A.x - C.x) + c2 * (B.x - A.x)) / D };
+        r = Math.hypot(A.x - c.x, A.y - c.y);
+      }
+      for (let i = 0; i < P.length; i++) {
+        if (Math.abs(Math.hypot(P[i].x - c.x, P[i].y - c.y) - r) > 1e-4 * Math.max(1, r)) fail(`Point number ${i + 1} is not on the circle through the first three, so these points do not lie on one circle.`);
+      }
+      if (r < 0.5 || r > 100) fail(`That circle would have radius ${Math.round(r * 100) / 100}; circles here must have a radius between 0.5 and 100.`);
+      const shape = newShape('circle', { r });
+      b.shapes.push({ ...shape, offset: c });
+    }),
   },
   {
     id:'polyline',
@@ -1196,6 +1231,6 @@ export function stepHint(step: StepKind): string {
   }
 }
 
-export const GLOBAL_TOOLS = ['draw-force', 'segment', 'dimension', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
+export const GLOBAL_TOOLS = ['draw-force', 'segment', 'dimension', 'circle-through', 'force-line', 'rel-point', 'draw-arc', 'polyline', 'polyline-curve'];
 /** Line / Force / circular / polyline tiles in Shapes → Lines (not listed again under Constructions). */
-export const SHAPE_LINE_TOOLS = ['segment', 'dimension', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];
+export const SHAPE_LINE_TOOLS = ['segment', 'dimension', 'circle-through', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve'];

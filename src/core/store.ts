@@ -82,6 +82,8 @@ interface Store extends SceneData {
   /** during a drag: no history, no re-fit */
   dragShape: (id: string, patch: Partial<ShapeInstance>) => void;
   dragPointLabel: (id: string, nudge: { x: number; y: number }) => void;
+  /** Move a dimension line sideways: the distance of its two offset end points from the measured side (negative = the other side). */
+  dragDimLine: (id: string, dist: number) => void;
   dragLineLabel: (id: string, nudge: { x: number; y: number }) => void;
   setCanvas: (c: CanvasSize) => void;
   setStyle: (patch: Partial<StyleSettings>) => void;
@@ -377,6 +379,14 @@ export const useStore = create<Store>((set, get) => {
       if (topologyChanged) get().notify('info', 'Base sides changed: dependent constructions and edge labels were reset. Ctrl+Z restores them.');
     },
     beginDrag: () => push(),
+    dragDimLine: (id, dist) => {
+      const d = data();
+      const l = d.lines.find((x) => x.id === id);
+      if (!l || !l.dim) return;
+      const ids = new Set([l.a, l.b].map((r) => ('p' in r ? r.p : '')));
+      const v = Math.round(dist * 100) / 100;
+      set({ points: d.points.map((p) => (ids.has(p.id) && p.def.t === 'offset' ? { ...p, def: { ...p.def, dist: v } } : p)) });
+    },
     dragShape: (id, patch) => {
       const d = data();
       const old = d.shapes.find((s) => s.id === id);

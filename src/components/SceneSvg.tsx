@@ -1,5 +1,5 @@
 import { labelSize } from '../core/labelSizing';
-import { ARROW_TO_STROKE, DOT_TO_STROKE, MARK_TO_STROKE, angleArcFor } from '../core/paper';
+import { ARROW_TO_STROKE, DOT_TO_STROKE, HEAD_LEN, HEAD_BODY, MARK_TO_STROKE, angleArcFor, barbedHead } from '../core/paper';
 import { projector, solidSettings } from '../core/shapes3d';
 import { circularPoint, add3, sub3, mul3, unit3 } from '../core/spatial';
 import type React from 'react';
@@ -366,10 +366,13 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const dtext=localizeText(l.label.text.trim(),lang,st),dfs=sizeFor(ownerOfRef(data,l.a))*0.9,len=Math.hypot(b.x-a.x,b.y-a.y);
       const half=Math.min(len/2-st.stroke*ARROW_TO_STROKE*0.5,estW(dtext,dfs)/2+dfs*0.3),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
       const g1=add(mid,e,-Math.max(0,half)),g2=add(mid,e,Math.max(0,half));
-      drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={g1.x} y2={g1.y} {...lineStroke}/>,<line key={`cl2${l.id}`} x1={g2.x} y1={g2.y} x2={b.x} y2={b.y} {...lineStroke}/>);
+      const dl=st.stroke*ARROW_TO_STROKE*HEAD_LEN*HEAD_BODY,ea=add(a,e,dl),eb=add(b,e,-dl);
+      drawn.push(<line key={`cl${l.id}`} x1={ea.x} y1={ea.y} x2={g1.x} y2={g1.y} {...lineStroke}/>,<line key={`cl2${l.id}`} x1={g2.x} y1={g2.y} x2={eb.x} y2={eb.y} {...lineStroke}/>);
+      if(interactive)drawn.push(<line key={`clh${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14*ui} data-dim-line={l.id} style={{cursor:Math.abs(e.x)>Math.abs(e.y)?'ns-resize':'ew-resize'}}/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
     const m=st.stroke*ARROW_TO_STROKE;
     const arrow=(tip:Vec,dir:Vec,key:string)=>{
+      if(l.dim){drawn.push(<polygon key={key} points={barbedHead(tip,dir,m*HEAD_LEN).map(q=>`${q.x},${q.y}`).join(' ')} fill={ink}/>);return;}
       const base=add(tip,dir,-m),nn={x:-dir.y,y:dir.x};
       drawn.push(<path key={key} d={`M${tip.x} ${tip.y} L${base.x+nn.x*m*.38} ${base.y+nn.y*m*.38} L${base.x-nn.x*m*.38} ${base.y-nn.y*m*.38} Z`} fill={ink}/>);
       if(l.heads===2){const t2=add(tip,dir,-m*.95),b2=add(t2,dir,-m);drawn.push(<path key={key+'d'} d={`M${t2.x} ${t2.y} L${b2.x+nn.x*m*.38} ${b2.y+nn.y*m*.38} L${b2.x-nn.x*m*.38} ${b2.y-nn.y*m*.38} Z`} fill={ink}/>);}
