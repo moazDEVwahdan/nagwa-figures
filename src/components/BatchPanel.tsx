@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useCustomStore } from '../core/customStore';
 import { SHAPE_DEFS } from '../core/shapes2d';
 import { CSV_TEMPLATE, previewCsv, type CsvPreview } from '../core/csv';
@@ -14,7 +15,7 @@ export function BatchImport(){
   const check=(value:string)=>{const s=useStore.getState();setText(value);setErr('');setPreview(previewCsv(value,useCustomStore.getState().shapes,s.style,Math.min(s.canvas.w,s.canvas.h)));};
   return <>
     <button className="btn" onClick={()=>setOpen(true)}>CSV batch</button>
-    {open&&<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
+    {open&&createPortal(<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
       <div className="batch-heading"><h2>Import images from CSV</h2><button className="btn" onClick={()=>setOpen(false)}>Close</button></div>
       <p>One row per image. Import creates editable 2D/3D figures; review and complete each image using the existing tools. Up to 200 images, 2 MB. New images use the current drawing's Line weight and Label size.</p>
       <div className="batch-actions">
@@ -40,7 +41,7 @@ export function BatchImport(){
         <p>Numbers can use English or Arabic digits. Files may use comma, semicolon or tab separators. Each row starts with one shape; add other shapes and constructions during review.</p>
         <table className="csv-table"><thead><tr><th>Shape ID</th><th>Name</th><th>Parameters (defaults)</th></tr></thead><tbody>{SHAPE_DEFS.filter(d=>!d.hidden).map(d=><tr key={d.id}><td>{d.id}</td><td>{d.label}</td><td>{d.params.map(p=>`${p.key}=${p.def}`).join('; ')}</td></tr>)}</tbody></table>
       </details>
-    </section></div>}
+    </section></div>,document.body)}
   </>;
 }
 

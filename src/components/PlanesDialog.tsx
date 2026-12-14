@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { DEF_BY_ID, defaultParams } from '../core/shapes2d';
 
 /** Pick how many planes, then the type / angle / slope / hatching of each, and build them joined end to end. */
@@ -17,7 +18,7 @@ export function PlanesDialog({ onClose, onCreate }: { onClose: () => void; onCre
       <select value={p[k]} onChange={(e) => set(k, Number(e.target.value))}>{opts(k).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
     </label>
   );
-  return (
+  return createPortal(
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="symbol-modal planes-modal" role="dialog" aria-label="Connected planes">
         <h2>Connected planes</h2>
@@ -39,6 +40,7 @@ export function PlanesDialog({ onClose, onCreate }: { onClose: () => void; onCre
           <button className="btn primary" onClick={() => onCreate(p)}>Create</button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
