@@ -363,7 +363,7 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       drawn.push(<path key={`cl${l.id}`} d={catmull(splinePts(l,a,b))} fill="none" {...lineStroke} strokeDasharray={dash} strokeLinejoin="round"/>);
     }else if(l.dim&&l.label.text.trim()){
       /* Dimension line: the number sits in a gap in the middle, the arrows point at the ends. */
-      const dtext=localizeText(l.label.text.trim(),lang,st),dfs=sizeFor(ownerOfRef(data,l.a))*0.9,len=Math.hypot(b.x-a.x,b.y-a.y);
+      const dtext0=localizeText(l.label.text.trim(),lang,st),dtext=l.label.unit?`${dtext0} ${unitLabel(lang)}`:dtext0,dfs=sizeFor(ownerOfRef(data,l.a))*0.9,len=Math.hypot(b.x-a.x,b.y-a.y);
       const half=Math.min(len/2-st.stroke*ARROW_TO_STROKE*0.5,estW(dtext,dfs)/2+dfs*0.3),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
       const g1=add(mid,e,-Math.max(0,half)),g2=add(mid,e,Math.max(0,half));
       const dl=st.stroke*ARROW_TO_STROKE*HEAD_LEN*HEAD_BODY,ea=add(a,e,dl),eb=add(b,e,-dl);
@@ -375,7 +375,8 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
         if(!src)return;
         const dist=Math.hypot(src.x-at.x,src.y-at.y);
         if(dist<st.stroke*4)return;
-        const n=norm(sub(src,at)),toward=Math.min(st.stroke*ARROW_TO_STROKE*1.5,Math.max(0,dist-st.stroke*2)),over=st.stroke*ARROW_TO_STROKE*0.6;
+        /* As long as the arrowhead is tall (its wing span), centred on the arrow tip; shortened only if the side is closer than that. */
+        const W=0.8*st.stroke*ARROW_TO_STROKE*HEAD_LEN,n=norm(sub(src,at)),toward=Math.min(W/2,Math.max(0,dist-st.stroke*2)),over=W-toward;
         const p1=add(at,n,-over),p2=add(at,n,toward);
         drawn.push(<line key={`dx${l.id}${k}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} {...lineStroke}/>);
       });

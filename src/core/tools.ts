@@ -688,16 +688,16 @@ export const TOOLS: ToolDef[] = [
     steps: ['point', 'point'],
     prompts: ['Click one end of the side', 'Click the other end'],
     run: (d, [t1, t2], o) => run(d, (b) => {
-      const ra = targetRef(b, t1, true), rb = targetRef(b, t2, true);
+      const ra = targetRef(b, t1, false), rb = targetRef(b, t2, false);
       const A = b.pos(ra), B = b.pos(rb), len = vlen(vsub(B, A));
       if (len < b.tol) fail('The two points are the same point.');
       const ang = (Math.atan2(B.y - A.y, B.x - A.x) * 180) / Math.PI, off = Math.max(0, o.dimOffset || 0);
       /* The two ends are offset points even at distance 0, so the line can be dragged sideways later. */
-      const a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
-      const b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
+      const a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, false);
+      const b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, false);
       /* The short extension stubs are drawn by the renderer, so they never run all the way back to the side. */
       const text = o.dimText.trim() || lengthText(len * ratioOf(d));
-      const l: ConLine = { id: uid(), a: a2, b: b2, dashed: false, arrow: 'both', weight: 1, dim: true, label: { text, unit: false } };
+      const l: ConLine = { id: uid(), a: a2, b: b2, dashed: false, arrow: 'both', weight: 1, dim: true, label: { text, unit: true } };
       b.lines.push(l);
       b.data = { ...b.data, lines: [...b.data.lines, l] };
     }),
