@@ -407,10 +407,17 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const text = l.label.unit ? `${raw} ${unitLabel(lang)}` : raw;
       const own = ownerOfRef(data, l.a);
       const fs = sizeFor(own) * 0.9;
-      texts.push(
+      const labelEl = (
         <Txt key={`ct${l.id}`} color={ink} pos={nzV(l.nudgeByLang?.[lang] ?? l.nudge, l.dim ? mid : placeLabel(mid, nrm, estW(text, fs), fs * 0.8, { segs: obs.segs.filter(([p, q]) => !(p === a && q === b)), circles: obs.circles }, taken))}
-          text={text} lang={lang} size={fs} interactive={interactive} locked={lockedFor(own)} owner={own} con={`line:${l.id}`} />,
+          text={text} lang={lang} size={fs} interactive={interactive} locked={lockedFor(own)} owner={own} con={`line:${l.id}`} />
       );
+      if (l.dim) {
+        /* A dimension number lies along its line, kept upright (never upside down). */
+        let deg = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+        if (deg > 90) deg -= 180; else if (deg <= -90) deg += 180;
+        const at = nzV(l.nudgeByLang?.[lang] ?? l.nudge, mid);
+        texts.push(<g key={`ctr${l.id}`} transform={`rotate(${deg} ${at.x} ${at.y})`}>{labelEl}</g>);
+      } else texts.push(labelEl);
     }
   }
 
