@@ -636,3 +636,8 @@ input[type=range] { accent-color: var(--accent); }
 :is([data-chart-inspector="pie"],[data-chart-inspector="bar"]) .chart-table td:nth-child(4) { grid-column: 2; grid-row: 3; }
 :is([data-chart-inspector="pie"],[data-chart-inspector="bar"]) .chart-table td:nth-child(5) { grid-column: 3; grid-row: 3; }
 [data-chart-inspector] input[type="range"] { width: 100%; max-width: 100%; margin-left: 0; margin-right: 0; box-sizing: border-box; }
+
+/* Dialogs: the backdrop scrolls, the dialog is centred with auto margins, so a tall dialog (or a zoomed page) is never cut off at the top. */
+.modal-backdrop { display: flex; align-items: flex-start; justify-content: center; place-items: unset; overflow-y: auto; overscroll-behavior: contain; }
+.modal-backdrop > * { margin: auto; flex: 0 1 auto; }
+.batch-modal { max-height: none; overflow: visible; box-sizing: border-box; }
