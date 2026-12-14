@@ -105,13 +105,14 @@ function LengthPrompt({ active, onSubmit }: { active: boolean; onSubmit: (real: 
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { setText(''); setClosed(false); if (active && on) window.setTimeout(() => ref.current?.focus(), 0); }, [active, on]);
   if (!active || !on || closed) return null;
-  const go = () => { const v = parseLengthAngle(text); if (v === null) return; onSubmit(v.length, v.angle); };
+  const go = () => { const v = parseLengthAngle(text); if (v === null) return; onSubmit(v.length, useLengthUi.getState().shiftMode ? undefined : v.angle); };
   return (
     <div className="length-prompt" style={{ position: 'fixed', left: '50%', bottom: 28, transform: 'translateX(-50%)', zIndex: 50, background: '#fff', border: '1px solid #4f6bed', borderRadius: 8, padding: '8px 10px', boxShadow: '0 4px 16px rgba(0,0,0,.18)', display: 'flex', gap: 8, alignItems: 'center' }} onPointerDown={(e) => e.stopPropagation()}>
       <span style={{ fontSize: 13 }}>Length</span>
-      <input ref={ref} aria-label="Line length" inputMode="decimal" value={text} placeholder="length or length-angle: 5-30" style={{ width: 110 }} onChange={(e) => setText(e.target.value)}
+      <input ref={ref} aria-label="Line length" inputMode="decimal" value={text} placeholder="length or length-angle: 5-30" style={{ width: 110 }} onChange={(e) => setText(useLengthUi.getState().shiftMode ? e.target.value.replace(/-/g, '') : e.target.value)}
         onKeyDown={(e) => {
           e.stopPropagation();
+          if (e.key === 'Shift') useLengthUi.getState().setShiftMode(true);
           /* Shift is held to snap the angle, which turns 5 into % and / into ?. Insert the plain character instead. */
           if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
             const dm = /^(?:Digit|Numpad)([0-9])$/.exec(e.code);
@@ -305,7 +306,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       let t = targetFrom(e, st);
       const snapTools = GLOBAL_TOOLS.includes(st.tool);
       const data: SceneData = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
-      if (e.shiftKey && snapTools && st.picks.length === 1 && t && (t.kind === 'free' || t.kind === 'world')) {
+      if ((e.shiftKey || useLengthUi.getState().shiftMode) && snapTools && st.picks.length === 1 && t && (t.kind === 'free' || t.kind === 'world')) {
         t = snapTargetToGuides(data, st.picks[0], t, extraGuideAngles(data, st.picks[0]));
       }
       if (t) st.pickTarget(t);
@@ -423,7 +424,7 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       setGuide({ originPx, tipPx: highlighted, rays: [], path: curvePath(highlighted), label: readout(highlighted) });
       return;
     }
-    if (shift && snapTools) {
+    if ((shift || useLengthUi.getState().shiftMode) && snapTools) {
       const g = cardinalGuide(data, origin, p, true, extraGuideAngles(data, last));
       setGuide({ originPx: g.originPx, tipPx: g.tipPx, rays: g.rays, path: curvePath(g.tipPx), label: readout(g.tipPx) });
       return;
@@ -459,11 +460,16 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
   }, []);
   const typedBuffer = useLengthUi((u) => u.buffer);
   useEffect(() => { refreshGuide(false); }, [typedBuffer, refreshGuide]);
-  useEffect(() => { useLengthUi.getState().setBuffer(''); }, [tool, picks.length]);
+  useEffect(() => { useLengthUi.getState().setBuffer(''); useLengthUi.getState().setShiftMode(false); }, [tool, picks.length]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!owner && e.key !== 'Shift') return;
-      if (e.key === 'Shift') { refreshGuide(e.type === 'keydown'); return; }
+      if (e.key === 'Shift') {
+        const s0 = useStore.getState();
+        if (e.type === 'keydown' && s0.tool === 'segment' && s0.picks.length === 1) useLengthUi.getState().setShiftMode(true);
+        refreshGuide(e.type === 'keydown');
+        return;
+      }
       if (e.type !== 'keydown' || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
@@ -472,14 +478,15 @@ export function Preview({ lang, zoom = 1 }: { lang: Lang; zoom?: number }) {
       /* e.code, not e.key: with Shift held the key reports "!" or "@" instead of the digit. */
       const dm = /^(?:Digit|Numpad)([0-9])$/.exec(e.code), dot = e.code === 'Period' || e.code === 'NumpadDecimal';
       if (dm || dot) { const ch = dm ? dm[1] : '.'; e.preventDefault(); if (ch !== '.' || !ui.buffer.includes('.')) ui.setBuffer((ui.buffer + ch).slice(0, 8)); return; }
-      if ((e.code === 'Minus' || e.code === 'NumpadSubtract') && ui.buffer && !ui.buffer.includes('-')) { e.preventDefault(); ui.setBuffer(ui.buffer + '-'); return; }
+      if ((e.code === 'Minus' || e.code === 'NumpadSubtract') && ui.buffer && !ui.buffer.includes('-')) {
+        if (ui.shiftMode || e.shiftKey) { e.preventDefault(); return; } /* Shift mode: the angle is the snapped guide, only the length is typed */ e.preventDefault(); ui.setBuffer(ui.buffer + '-'); return; }
       if (e.key === 'Backspace' && ui.buffer) { e.preventDefault(); ui.setBuffer(ui.buffer.slice(0, -1)); return; }
       if (e.key === 'Enter' && ui.buffer) {
         e.preventDefault();
         const parsed = parseLengthAngle(ui.buffer);
         ui.setBuffer('');
         if (!parsed) { st.notify('error', 'Type a length such as 5 or 5-30 (length-angle).'); return; }
-        commitTyped(parsed.length, parsed.angle);
+        commitTyped(parsed.length, ui.shiftMode ? undefined : parsed.angle);
       }
     };
     window.addEventListener('keydown', onKey);

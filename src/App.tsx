@@ -320,7 +320,7 @@ export default function App() {
               <button className="btn sm" type="submit">Add</button>
             </form>
           )}
-          {freeLang ? <div className="stage-grid single-canvas free-stage"><Preview lang={freeLang} zoom={2} /></div> : batchEnabled&&!customMode ? <BatchGallery /> : <div className="stage-grid single-canvas"><Preview lang="ar" /><Preview lang="en" /></div>}
+          {freeLang ? <div className="stage-grid single-canvas free-stage"><Preview lang={freeLang} zoom={2} /></div> : batchEnabled&&!customMode ? <BatchGallery /> : <div className="stage-grid single-canvas"><Preview lang="en" /><Preview lang="ar" /></div>}
         </section>
         {customMode?<div className="custom-studio-side"><CustomShapesPanel /><Inspector /></div>:<Inspector />}
       </main>

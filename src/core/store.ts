@@ -3,17 +3,17 @@ import { validateChart } from './charts';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newShape, placeBelow, placeOnTop, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newShape, placeBelow, placeOnTop, syncArrays, uid, vertexName } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
 import type { AnchorKey, DrawingKit, Lang, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool } from './types';
 import { lockedPaperInk } from './paper';
 import { cropViewBox, inkBoundsPx } from './crop';
 import { growRoom } from './imageFrames';
 import { bestRatio, rescaleTarget, rescaleTyped, typedEnd, typedShapes } from './lengths';
-import { setLatinInArabic } from './labels';
+import { setLatinInArabic, vertexArabicPlain } from './labels';
 import { CHART_CANVAS } from './charts';
 import './crop';
-import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
+import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved, refEq } from './world';
 
 type Snapshot = SceneData;
 
@@ -150,6 +150,26 @@ let noticeCounter = 0;
 
 let shapeClipboard: ShapeInstance | null = null;
 
+/** A new shape must not reuse vertex symbols already on the canvas: it takes the next unused letters (English and Arabic). */
+function withFreshNames(shape: ShapeInstance, existing: ShapeInstance[], style: StyleSettings): ShapeInstance {
+  if (!shape.names.length) return shape;
+  const en = new Set<string>(), ar = new Set<string>();
+  for (const o of existing) {
+    o.names.forEach((n, i) => { if (n) { en.add(n.toUpperCase()); ar.add(vertexArabicPlain(o, i, style)); } });
+  }
+  if (!shape.names.some((n, i) => en.has(n.toUpperCase()) || ar.has(vertexArabicPlain(shape, i, style)))) return shape;
+  const names: string[] = [];
+  let k = 0;
+  for (let i = 0; i < shape.names.length; i++) {
+    for (;;) {
+      const cand = vertexName(k++);
+      const probe = { names: [cand], namesAr: undefined, caseMode: shape.caseMode };
+      if (!en.has(cand.toUpperCase()) && !ar.has(vertexArabicPlain(probe, 0, style))) { names.push(cand); en.add(cand.toUpperCase()); ar.add(vertexArabicPlain(probe, 0, style)); break; }
+    }
+  }
+  return { ...shape, names, namesAr: undefined };
+}
+
 export const useStore = create<Store>((set, get) => {
   const push = () => {
     const s = get();
@@ -184,7 +204,9 @@ export const useStore = create<Store>((set, get) => {
       set({ picks: [], notice: notice('error', res.error) });
       return;
     }
-    const added = res.shapes ?? [];
+    const ink = st.toolOpts.color;
+    const added = (res.shapes ?? []).map((s) => (ink && !s.color ? { ...s, color: ink } : s));
+    if (ink) res.lines = res.lines.map((l) => (l.color ? l : { ...l, color: ink }));
     const changed = !!(res.points.length || res.lines.length || res.marks.length || res.removeMarks.length || added.length || res.showCentre);
     if (changed) push();
     const d = data();
@@ -271,7 +293,7 @@ export const useStore = create<Store>((set, get) => {
     addShape: (defId, params) => {
       push();
       const d = data();
-      const fresh = placeOnTop(d.shapes, newShape(defId, params));
+      const fresh = placeOnTop(d.shapes, withFreshNames(newShape(defId, params), d.shapes, d.style));
       if (!d.shapes.length) {
         const chartCanvas = fresh.chart ? { ...CHART_CANVAS[fresh.chart.kind] } : undefined;
         const next = fitScene({ ...d, ...(chartCanvas ? { canvas: chartCanvas } : {}), shapes: [fresh] });
@@ -299,7 +321,7 @@ export const useStore = create<Store>((set, get) => {
       if (!src) return;
       push();
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
-      const placed = placeOnTop(d.shapes, copy);
+      const placed = placeOnTop(d.shapes, withFreshNames(copy, d.shapes, d.style));
       set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool:null, tool:null, picks:[] });
     },
     copyShape: (id) => {
@@ -313,7 +335,7 @@ export const useStore = create<Store>((set, get) => {
       const d = data();
       push();
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...shapeClipboard, id: uid(), sit: undefined }));
-      const placed = placeOnTop(d.shapes, copy);
+      const placed = placeOnTop(d.shapes, withFreshNames(copy, d.shapes, d.style));
       set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool: null, tool: null, picks: [] });
     },
     typeSegment: (real, deg) => {
@@ -592,7 +614,16 @@ export const useStore = create<Store>((set, get) => {
     },
     removeLine: (id) => {
       push();
-      set({ lines: get().lines.filter((l) => l.id !== id) });
+      const d = data();
+      const gone = d.lines.find((l) => l.id === id);
+      /* A dimension line belongs to the side it measures: removing that side removes the dimension too. */
+      const measured = (l: ConLine): [Ref, Ref] | null => {
+        const from = (r: Ref) => { const p = 'p' in r ? d.points.find((q) => q.id === r.p) : undefined; return p && p.def.t === 'offset' ? p.def.from : null; };
+        const x = from(l.a), y = from(l.b);
+        return x && y ? [x, y] : null;
+      };
+      const sameSide = (m: [Ref, Ref], l: ConLine) => (refEq(m[0], l.a) && refEq(m[1], l.b)) || (refEq(m[0], l.b) && refEq(m[1], l.a));
+      set({ lines: d.lines.filter((l) => l.id !== id && !(gone && !gone.dim && l.dim && (() => { const m = measured(l); return !!m && sameSide(m, gone); })())) });
     },
     removeMark: (id) => {
       push();

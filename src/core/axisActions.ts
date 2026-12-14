@@ -43,6 +43,9 @@ function buildFunction(s:ShapeInstance,id:string,input:FunctionInput,fallbackLab
   if(!curveGeometry(item,s.params,s.axes).length)throw new Error('This function has no visible part inside the current axis ranges and domain. Expand the ranges or change the expression.');
   return item;
 }
-export function addAxisFunction(id:string,input:FunctionInput){const s=axisShape(id),a=s.axes!;patchAxes(id,{functions:[...a.functions??[],buildFunction(s,uid(),input,nextFunctionLabel(a))]});}
+/** Black belongs to the axes: every new curve takes the next colour not already used by another curve. */
+const CURVE_COLORS=['#1483C2','#E14B3B','#109E24','#7C24E7','#F3A203','#E132A2','#4C4C4E','#62AADF','#69BA6C','#EC6258'];
+export function nextCurveColor(a:AxesSettings){const used=new Set((a.functions??[]).map(f=>(f.color??'').toLowerCase()));return CURVE_COLORS.find(c=>!used.has(c.toLowerCase()))??CURVE_COLORS[(a.functions??[]).length%CURVE_COLORS.length];}
+export function addAxisFunction(id:string,input:FunctionInput){const s=axisShape(id),a=s.axes!;patchAxes(id,{functions:[...a.functions??[],buildFunction(s,uid(),{...input,color:input.color??nextCurveColor(a)},nextFunctionLabel(a))]});}
 export function updateAxisFunction(id:string,fnId:string,input:FunctionInput){const s=axisShape(id),a=s.axes!,old=(a.functions??[]).find(f=>f.id===fnId);if(!old)throw new Error('This function no longer exists.');patchAxes(id,{functions:a.functions!.map(f=>f.id===fnId?buildFunction(s,fnId,input,old.label):f)});}
 export function removeAxisFunction(id:string,fnId:string){const a=axisShape(id).axes!;patchAxes(id,{functions:(a.functions??[]).filter(f=>f.id!==fnId)});}

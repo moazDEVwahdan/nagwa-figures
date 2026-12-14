@@ -69,6 +69,8 @@ export interface ToolOpts {
   dimText: string;
   forceVec?: boolean;
   angleFill: boolean;
+  /** Colour of the lines and shapes this tool draws (missing = black). */
+  color?: string;
   angleColor?: string;
 }
 
@@ -693,10 +695,7 @@ export const TOOLS: ToolDef[] = [
       /* The two ends are offset points even at distance 0, so the line can be dragged sideways later. */
       const a2 = b.addPoint({ t: 'offset', from: ra, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
       const b2 = b.addPoint({ t: 'offset', from: rb, angle: ang + 90 * o.dimSide, dist: off, plane: 'xy' }, true);
-      if (off > 0) {
-        b.addLine(ra, a2, { silent: true });
-        b.addLine(rb, b2, { silent: true });
-      }
+      /* The short extension stubs are drawn by the renderer, so they never run all the way back to the side. */
       const text = o.dimText.trim() || lengthText(len * ratioOf(d));
       const l: ConLine = { id: uid(), a: a2, b: b2, dashed: false, arrow: 'both', weight: 1, dim: true, label: { text, unit: false } };
       b.lines.push(l);

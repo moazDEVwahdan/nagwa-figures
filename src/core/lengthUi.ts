@@ -7,6 +7,9 @@ interface LengthUi {
   showLengths: boolean;
   /** Digits typed after the first point of a line (the length being typed). */
   buffer: string;
+  /** Shift was pressed after the first point of a Line: the angle comes from the snapped guide and only the length is typed. */
+  shiftMode: boolean;
+  setShiftMode: (v: boolean) => void;
   /** Ask to confirm lengths before exporting. Turned off for the session by "Skip checks". */
   confirmExport: boolean;
   /** After the first point of a Line, open a small box to type its length. */
@@ -21,7 +24,8 @@ interface LengthUi {
 }
 
 export const useLengthUi = create<LengthUi>((set) => ({
-  snap: 45, showLengths: false, buffer: '', confirmExport: true, promptAfterFirst: false, verifiedHash: '',
+  snap: 45, showLengths: false, buffer: '', shiftMode: false,
+  setShiftMode: (v) => set((s) => (s.shiftMode === v ? s : { shiftMode: v })), confirmExport: true, promptAfterFirst: false, verifiedHash: '',
   setPromptAfterFirst: (v) => set({ promptAfterFirst: v }),
   setSnap: (n) => { const v = Number.isFinite(n) && n >= 1 && n <= 180 ? n : 45; setSnapStep(v); set({ snap: v }); },
   setShowLengths: (v) => set({ showLengths: v }),

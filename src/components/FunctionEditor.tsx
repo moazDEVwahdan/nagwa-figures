@@ -1,6 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { AxisFunction, ShapeInstance } from '../core/types';
-import { addAxisFunction, removeAxisFunction, updateAxisFunction, type FunctionInput } from '../core/axisActions';
+import { addAxisFunction, nextCurveColor, removeAxisFunction, updateAxisFunction, type FunctionInput } from '../core/axisActions';
 import { compileFunction, evalAreaBound, evalConstant, xUnit } from '../core/functions';
 import { useStore } from '../core/store';
 import { Tooltip } from './Tooltip';
@@ -17,7 +17,7 @@ export function FunctionEditor({s}:{s:ShapeInstance}){
  const read=(x:Form):FunctionInput=>{compileFunction(x.expr);const input:FunctionInput={expr:x.expr,dashed:x.dashed,arrows:x.arrows,showLabel:x.showLabel,label:x.label};if(x.color)input.color=x.color;if(x.areaOn)input.area={from:evalAreaBound(x.areaFrom,a,'Area from'),to:evalAreaBound(x.areaTo,a,'Area to'),color:x.areaColor};if(x.from.trim())input.from=evalConstant(x.from,'Domain from');if(x.to.trim())input.to=evalConstant(x.to,'Domain to');return input;};
  /** Every change is applied at once to the function being edited (no second copy is added). */
  const change=(patch:Partial<Form>)=>{const next={...f,...patch};setF(next);if(!editing)return;try{updateAxisFunction(s.id,editing,read(next));setError('');}catch(e){setError((e as Error).message);}};
- const add=()=>{try{const input=read(f);addAxisFunction(s.id,input);const fresh=useStore.getState().shapes.find(x=>x.id===s.id)?.axes?.functions?.slice(-1)[0];useStore.setState({axesTool:null});useStore.getState().clearNotice();setError('');if(fresh)setEditing(fresh.id);}catch(e){fail(e);}};
+ const add=()=>{try{const input=read(f);addAxisFunction(s.id,input);const fresh=useStore.getState().shapes.find(x=>x.id===s.id)?.axes?.functions?.slice(-1)[0];useStore.setState({axesTool:null});useStore.getState().clearNotice();setError('');if(fresh){setEditing(fresh.id);setF({...f,color:fresh.color});}}catch(e){fail(e);}};
  const edit=(fn:AxisFunction)=>{setEditing(fn.id);setError('');setF({expr:fn.expr,from:fn.from===undefined?'':String(fn.from),to:fn.to===undefined?'':String(fn.to),label:fn.label,dashed:fn.dashed,arrows:fn.arrows,showLabel:fn.showLabel,color:fn.color,areaOn:!!fn.area,areaFrom:fn.area?num(fn.area.from/ux):'',areaTo:fn.area?num(fn.area.to/ux):'',areaColor:fn.area?.color??'#F9DDA4'});};
  const fresh=()=>{setEditing(null);setError('');setF(blank);};
  const toggle=(fn:AxisFunction,patch:Partial<AxisFunction>)=>{try{const next={...fn,...patch};updateAxisFunction(s.id,fn.id,{expr:next.expr,from:next.from,to:next.to,dashed:next.dashed,arrows:next.arrows,showLabel:next.showLabel,label:next.label,color:next.color,area:next.area});if(editing===fn.id)edit(next);}catch(e){fail(e);}};
@@ -33,7 +33,7 @@ export function FunctionEditor({s}:{s:ShapeInstance}){
  <label className="field"><span>Curve label</span><input dir="ltr" aria-label="Function label" value={f.label} placeholder="f(x)" onChange={e=>setF({...f,label:e.target.value})} onBlur={()=>{if(editing)change({});}} /></label>
  <label className="check"><input type="checkbox" checked={f.showLabel} onChange={e=>change({showLabel:e.target.checked})} />Show label on the curve</label>
  <label className="check"><input type="checkbox" checked={f.arrows} onChange={e=>change({arrows:e.target.checked})} />Arrowheads where the curve leaves the axes</label>
- <div className="field"><span>Curve colour</span><ColorSwatches label="Curve colour" value={f.color} onPick={c=>change({color:c})}/></div>
+ <div className="field"><span>Curve colour</span><ColorSwatches label="Curve colour" value={f.color??(editing?undefined:nextCurveColor(a))} onPick={c=>change({color:c})}/></div>
  <label className="check"><input type="checkbox" checked={f.areaOn} onChange={e=>change({areaOn:e.target.checked,...(e.target.checked&&!f.areaFrom&&!f.areaTo?{areaFrom:'0',areaTo:'1'}:{})})} />Shade the area under the curve</label>
  {f.areaOn&&<><div className="fields"><label className="field"><span>Area from</span><input dir="ltr" aria-label="Shaded area from" value={f.areaFrom} placeholder={ux!==1?'0.5 = ½π  ·  pi/2':''} onChange={e=>setF({...f,areaFrom:e.target.value})} onBlur={()=>{if(editing)change({});}} onKeyDown={exprKey} /></label><label className="field"><span>Area to</span><input dir="ltr" aria-label="Shaded area to" value={f.areaTo} placeholder={ux!==1?'0.5 = ½π  ·  pi/2':''} onChange={e=>setF({...f,areaTo:e.target.value})} onBlur={()=>{if(editing)change({});}} onKeyDown={exprKey} /></label></div><div className="field"><span>Area colour</span><ColorSwatches label="Area colour" value={f.areaColor} onPick={(h)=>change({areaColor:h??'#F9DDA4'})}/></div></>}
  <label className="check"><input type="checkbox" checked={f.dashed} onChange={e=>change({dashed:e.target.checked})} />Dashed curve</label>

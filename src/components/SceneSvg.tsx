@@ -368,6 +368,17 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const g1=add(mid,e,-Math.max(0,half)),g2=add(mid,e,Math.max(0,half));
       const dl=st.stroke*ARROW_TO_STROKE*HEAD_LEN*HEAD_BODY,ea=add(a,e,dl),eb=add(b,e,-dl);
       drawn.push(<line key={`cl${l.id}`} x1={ea.x} y1={ea.y} x2={g1.x} y2={g1.y} {...lineStroke}/>,<line key={`cl2${l.id}`} x1={g2.x} y1={g2.y} x2={eb.x} y2={eb.y} {...lineStroke}/>);
+      /* Short extension stubs at the two ends, pointing at the measured side but never reaching it. */
+      [[l.a,a],[l.b,b]].forEach(([r,end],k)=>{
+        const rr=r as Ref,at=end as Vec,pt='p' in rr?data.points.find(q=>q.id===rr.p):undefined;
+        const src=pt&&pt.def.t==='offset'?P(pt.def.from):null;
+        if(!src)return;
+        const dist=Math.hypot(src.x-at.x,src.y-at.y);
+        if(dist<st.stroke*4)return;
+        const n=norm(sub(src,at)),toward=Math.min(st.stroke*ARROW_TO_STROKE*1.5,Math.max(0,dist-st.stroke*2)),over=st.stroke*ARROW_TO_STROKE*0.6;
+        const p1=add(at,n,-over),p2=add(at,n,toward);
+        drawn.push(<line key={`dx${l.id}${k}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} {...lineStroke}/>);
+      });
       if(interactive)drawn.push(<line key={`clh${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14*ui} data-dim-line={l.id} style={{cursor:Math.abs(e.x)>Math.abs(e.y)?'ns-resize':'ew-resize'}}/>);
     }else drawn.push(<line key={`cl${l.id}`} x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...lineStroke} strokeDasharray={dash} />);
     const m=st.stroke*ARROW_TO_STROKE;

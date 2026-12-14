@@ -81,6 +81,10 @@ const OPTION_TITLES: Record<string, string> = {
   segment: 'Line style',
   dimension: 'Dimension line',
   'circle-through': 'Circle through points',
+  parallel: 'Line style',
+  radius: 'Line style',
+  diameter: 'Line style',
+  tangent: 'Line style',
   perp: 'Foot placement',
   altitude: 'Foot placement',
   extend: 'Extension',
@@ -101,6 +105,9 @@ const OPTION_TITLES: Record<string, string> = {
 };
 
 /** Options of the active tool, shown right under the tool group the tool belongs to. */
+/** Tools that draw lines or shapes: they can be given a colour before drawing. */
+const DRAWING_TOOLS = new Set(['segment', 'dimension', 'circle-through', 'arc', 'force-line', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve', 'perp', 'perp-at', 'altitude', 'median', 'bisector', 'parallel', 'radius', 'diameter', 'tangent', 'extend']);
+
 function ToolOptions({ group }: { group: ToolGroup }) {
   const tool = useStore((s) => s.tool);
   const o = useStore((s) => s.toolOpts);
@@ -112,6 +119,7 @@ function ToolOptions({ group }: { group: ToolGroup }) {
   return (
     <div className="tool-opts">
       <div className="tool-opts-title">{OPTION_TITLES[tool]}</div>
+      {DRAWING_TOOLS.has(tool) && <div className="field"><span>Colour</span><ColorSwatches label="Colour of what you draw" value={o.color} onPick={(hex) => set({ color: hex })} /></div>}
       {hasSolids&&['rel-point','free-point','perp-at'].includes(tool)&&
         <Tooltip tip="Directions and distances use the solid’s axes. Free points lie on this plane through its centre.">
           <label><span>3D construction plane</span><select aria-label="3D construction plane" value={o.plane} onChange={e=>set({plane:e.target.value as 'xy'|'xz'|'yz'})}><option value="xy">XY — width / height</option><option value="xz">XZ — width / depth (base)</option><option value="yz">YZ — height / depth</option></select></label>
