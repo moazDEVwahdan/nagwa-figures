@@ -1,11 +1,19 @@
 import { validateAxes } from './axes';
+import { validateChart } from './charts';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
 import { localAnchors } from './anchors';
-import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newClipShape, newShape, newSymbolShape, placeNextTo, syncArrays, uid } from './scene';
+import { DEFAULT_CANVAS, DEFAULT_STYLE, mergeShapePatch, newCaptionShape, newShape, placeBelow, placeOnTop, syncArrays, uid, vertexName } from './scene';
 import { DEFAULT_OPTS, stepAccepts, stepHint, TOOL_BY_ID, type Target, type ToolOpts } from './tools';
-import type { AnchorKey, DrawingKit, Lang, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool, UploadedClip, UploadedSymbol } from './types';
-import { fitScene, ownerOfDef, ownerOfRef, pruneUnresolved } from './world';
+import type { AnchorKey, DrawingKit, Lang, ProjectSettings, Vec, CanvasSize, ConLine, ConMark, ConPoint, FigureCaption, Ref, SceneData, ShapeInstance, StyleSettings, AxesTool } from './types';
+import { lockedPaperInk } from './paper';
+import { cropViewBox, inkBoundsPx } from './crop';
+import { growRoom } from './imageFrames';
+import { bestRatio, rescaleTarget, rescaleTyped, typedEnd, typedShapes } from './lengths';
+import { setLatinInArabic, vertexArabicPlain } from './labels';
+import { CHART_CANVAS } from './charts';
+import './crop';
+import { fitScene, followShape, ownerOfDef, ownerOfRef, pruneUnresolved, refEq } from './world';
 
 type Snapshot = SceneData;
 
@@ -18,11 +26,11 @@ export interface Notice {
 
 export interface DrawingBackup {
   scene:SceneData;
-  settings:{fileName:string;theme:'light'|'dark';lockAll:boolean;separateLabels:boolean};
+  settings:ProjectSettings;
   past:SceneData[];future:SceneData[];selectedId:string|null;repeatTool:boolean;toolOpts:ToolOpts;
 }
 interface Store extends SceneData {
-  workspaceMode:'drawing'|'custom'|'clips';
+  workspaceMode:'drawing'|'custom';
   drawingKit: DrawingKit;
   setDrawingKit: (kit: DrawingKit) => void;
   drawingBackup:DrawingBackup|null;
@@ -38,7 +46,11 @@ interface Store extends SceneData {
   separateLabels: boolean;
   setSeparateLabels: (v: boolean) => void;
   moveLabel: (kind: "shape" | "point" | "line", id: string, key: string, lang: Lang, delta: Vec) => void;
-  loadProject: (scene: SceneData, settings: { fileName: string; theme: "light" | "dark"; lockAll: boolean; separateLabels: boolean }) => void;
+  loadProject: (scene: SceneData, settings: ProjectSettings) => void;
+  /** Grow the canvas on one side without moving the ink. */
+  growCanvas: (dir: 'left' | 'right' | 'up' | 'down', amount: number) => void;
+  /** Per-language crop applied by Fit; Arabic and English can differ because their labels differ. */
+  langView: Partial<Record<Lang, { x: number; y: number; w: number; h: number }>> | null;
   tool: string | null;
   axesTool:AxesTool|null;
   repeatTool: boolean;
@@ -48,11 +60,7 @@ interface Store extends SceneData {
   picks: Target[];
   notice: Notice | null;
 
-  addShape: (defId: string) => void;
-  addSymbol: (symbol: UploadedSymbol) => void;
-  replaceSymbolInstances: (libraryId: string, symbol: UploadedSymbol) => void;
-  addClip: (clip: UploadedClip) => void;
-  replaceClipInstances: (libraryId: string, clip: UploadedClip) => void;
+  addShape: (defId: string, params?: Record<string, number>) => void;
   addCaption: (caption: FigureCaption) => void;
   /** `new` = composer for a fresh note; a shape id = edit that caption. */
   textComposer: 'new' | string | null;
@@ -60,7 +68,13 @@ interface Store extends SceneData {
   insertScene: (scene: SceneData) => void;
   removeShape: (id: string) => void;
   duplicateShape: (id: string) => void;
+  copyShape: (id?: string) => void;
+  pasteShape: () => void;
+  /** Finish the Line being drawn (first point picked) with a typed real length at `deg` degrees. Lengths from different ranges re-fit the image ratio. */
+  typeSegment: (real: number, deg: number) => void;
   select: (id: string | null) => void;
+  /** Move a layer forward (+1, drawn later) or backward (-1). */
+  reorderShape: (id: string, dir: 1 | -1) => void;
   /** discrete edit: pushes history, optionally re-fits the view */
   patchShape: (id: string, patch: Partial<ShapeInstance>, opts?: { fit?: boolean }) => void;
   /** begin a drag: push one history entry */
@@ -68,6 +82,8 @@ interface Store extends SceneData {
   /** during a drag: no history, no re-fit */
   dragShape: (id: string, patch: Partial<ShapeInstance>) => void;
   dragPointLabel: (id: string, nudge: { x: number; y: number }) => void;
+  /** Move a dimension line sideways: the distance of its two offset end points from the measured side (negative = the other side). */
+  dragDimLine: (id: string, dist: number) => void;
   dragLineLabel: (id: string, nudge: { x: number; y: number }) => void;
   setCanvas: (c: CanvasSize) => void;
   setStyle: (patch: Partial<StyleSettings>) => void;
@@ -94,7 +110,7 @@ interface Store extends SceneData {
 
   patchPoint: (id: string, patch: Partial<ConPoint>) => void;
   patchLine: (id: string, patch: Partial<ConLine>) => void;
-  patchMark: (id: string, patch: Partial<Extract<ConMark, { kind: 'attachment' }>>) => void;
+  patchMark: (id: string, patch: Partial<Extract<ConMark, { kind: 'attachment' }>> | Partial<Extract<ConMark, { kind: 'angle' }>>) => void;
   toggleAnchor: (shapeId: string, key: AnchorKey) => void;
   ensureAnchor: (shapeId: string, key: AnchorKey) => Ref | null;
   removePoint: (id: string) => void;
@@ -132,6 +148,28 @@ const initial: SceneData = {
 
 let noticeCounter = 0;
 
+let shapeClipboard: ShapeInstance | null = null;
+
+/** A new shape must not reuse vertex symbols already on the canvas: it takes the next unused letters (English and Arabic). */
+function withFreshNames(shape: ShapeInstance, existing: ShapeInstance[], style: StyleSettings): ShapeInstance {
+  if (!shape.names.length) return shape;
+  const en = new Set<string>(), ar = new Set<string>();
+  for (const o of existing) {
+    o.names.forEach((n, i) => { if (n) { en.add(n.toUpperCase()); ar.add(vertexArabicPlain(o, i, style)); } });
+  }
+  if (!shape.names.some((n, i) => en.has(n.toUpperCase()) || ar.has(vertexArabicPlain(shape, i, style)))) return shape;
+  const names: string[] = [];
+  let k = 0;
+  for (let i = 0; i < shape.names.length; i++) {
+    for (;;) {
+      const cand = vertexName(k++);
+      const probe = { names: [cand], namesAr: undefined, caseMode: shape.caseMode };
+      if (!en.has(cand.toUpperCase()) && !ar.has(vertexArabicPlain(probe, 0, style))) { names.push(cand); en.add(cand.toUpperCase()); ar.add(vertexArabicPlain(probe, 0, style)); break; }
+    }
+  }
+  return { ...shape, names, namesAr: undefined };
+}
+
 export const useStore = create<Store>((set, get) => {
   const push = () => {
     const s = get();
@@ -142,6 +180,21 @@ export const useStore = create<Store>((set, get) => {
     return { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
   };
   const notice = (kind: 'error' | 'info', text: string): Notice => ({ kind, text, n: ++noticeCounter });
+  /** Whatever is added or edited must stay inside the image: refit the view when its ink leaves the current one. */
+  const refitIfOutside = () => {
+    const d2 = data();
+    const view = get().langView;
+    const outside = (['ar', 'en'] as const).some((lang) => {
+      const b = inkBoundsPx(d2, lang);
+      const v = view?.[lang] ?? { x: 0, y: 0, w: d2.canvas.w, h: d2.canvas.h };
+      return !!b && (b.minX < v.x - 0.5 || b.minY < v.y - 0.5 || b.maxX > v.x + v.w + 0.5 || b.maxY > v.y + v.h + 0.5);
+    });
+    if (outside) {
+      const ar = cropViewBox(d2, 'ar'), en = cropViewBox(d2, 'en');
+      set({ langView: { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } });
+    }
+  };
+
   const commitTool = (picks: Target[]) => {
     const st = get();
     const tool = st.tool ? TOOL_BY_ID[st.tool] : null;
@@ -151,25 +204,30 @@ export const useStore = create<Store>((set, get) => {
       set({ picks: [], notice: notice('error', res.error) });
       return;
     }
-    push();
+    const ink = st.toolOpts.color;
+    const added = (res.shapes ?? []).map((s) => (ink && !s.color ? { ...s, color: ink } : s));
+    if (ink) res.lines = res.lines.map((l) => (l.color ? l : { ...l, color: ink }));
+    const changed = !!(res.points.length || res.lines.length || res.marks.length || res.removeMarks.length || added.length || res.showCentre);
+    if (changed) push();
     const d = data();
     let shapes = d.shapes;
     if (res.showCentre) shapes = shapes.map((s) => (s.id === res.showCentre ? { ...s, center: { ...s.center, show: true } } : s));
-    const added = res.shapes ?? [];
-    const next = fitScene({
+    const next = {
       ...d,
       shapes: [...shapes, ...added],
       points: [...d.points, ...res.points],
       lines: [...d.lines, ...res.lines],
       marks: [...d.marks.filter((m) => !res.removeMarks.includes(m.id)), ...res.marks],
-    });
+    };
+    const keepTool = st.repeatTool;
     set({
-      ...next,
+      ...(changed ? next : {}),
       selectedId: added[added.length - 1]?.id ?? get().selectedId,
       picks: [],
-      tool: st.repeatTool ? st.tool : null,
-      notice: notice('info', res.info ? res.info : `${tool.label}: done.${st.repeatTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
+      tool: keepTool ? st.tool : null,
+      notice: notice('info', res.info ? res.info : `${tool.label}: done.${keepTool ? ' '+tool.prompts[0] : ' Select / move mode.'}`),
     });
+    if (changed) refitIfOutside();
   };
 
   return {
@@ -188,7 +246,7 @@ export const useStore = create<Store>((set, get) => {
     setSeparateLabels: (separateLabels) => set({ separateLabels }),
     loadProject: (scene, settings) => {
       push();
-      set({ ...scene, ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null, textComposer: null });
+      set({ ...scene, style: lockedPaperInk(scene.style), ...settings, selectedId: null, tool: null, axesTool:null, picks: [], notice: null, textComposer: null, langView: null });
     },
     moveLabel: (kind, id, key, lang, delta) => {
       const langs: Lang[] = get().separateLabels ? [lang] : ["ar", "en"];
@@ -225,66 +283,37 @@ export const useStore = create<Store>((set, get) => {
     toolOpts: DEFAULT_OPTS,
     picks: [],
     notice: null,
+    langView: null,
 
     insertScene: (scene) => {
       const next=appendScene(data(),scene);
       push();
-      set({...next,selectedId:next.shapes[next.shapes.length-1]?.id??null,tool:null,axesTool:null,picks:[]});
+      set({...next,selectedId:next.shapes[next.shapes.length-1]?.id??null,tool:null,axesTool:null,picks:[],langView:null});
     },
-    addShape: (defId) => {
+    addShape: (defId, params) => {
       push();
       const d = data();
-      const fresh = placeNextTo(d.shapes, newShape(defId));
+      const fresh = placeOnTop(d.shapes, withFreshNames(newShape(defId, params), d.shapes, d.style));
       if (!d.shapes.length) {
-        const next = fitScene({ ...d, shapes: [fresh] });
-        set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
-      } else set({ shapes: [...d.shapes, fresh], selectedId: fresh.id, tool: null, axesTool:null, picks: [] });
-    },
-    addSymbol: (symbol) => {
-      push();
-      const d=data(),fresh=placeNextTo(d.shapes,newSymbolShape(symbol));
-      if (!d.shapes.length) {
-        const next=fitScene({...d,shapes:[fresh]});
-        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
-      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
-    },
-    replaceSymbolInstances: (libraryId, symbol) => {
-      const d=data();
-      if(!d.shapes.some(shape=>shape.symbol?.libraryId===libraryId))return;
-      push();
-      const next=fitScene({...d,shapes:d.shapes.map(shape=>shape.symbol?.libraryId===libraryId?{...shape,symbol:structuredClone(symbol)}:shape)});
-      set({...next,tool:null,axesTool:null,picks:[]});
-    },
-    addClip: (clip) => {
-      push();
-      const d=data(),fresh=placeNextTo(d.shapes,newClipShape(clip));
-      if (!d.shapes.length) {
-        const next=fitScene({...d,shapes:[fresh]});
-        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
-      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[]});
+        const chartCanvas = fresh.chart ? { ...CHART_CANVAS[fresh.chart.kind] } : undefined;
+        const next = fitScene({ ...d, ...(chartCanvas ? { canvas: chartCanvas } : {}), shapes: [fresh] });
+        set({ ...next, selectedId: fresh.id, tool: null, axesTool:null, picks: [], langView: null });
+      } else set({ shapes: [...d.shapes, fresh], selectedId: fresh.id, tool: null, axesTool:null, picks: [], langView: null });
     },
     addCaption: (caption) => {
       const ar=caption.ar.slice(0,4000),en=caption.en.slice(0,4000);
       if(!ar.trim()&&!en.trim()){set({notice:notice('error','Write Arabic or English text first.')});return;}
       push();
-      const d=data(),fresh=placeNextTo(d.shapes,newCaptionShape({ar,en}));
-      if(!d.shapes.length){
-        const next=fitScene({...d,shapes:[fresh]});
-        set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
-      } else set({shapes:[...d.shapes,fresh],selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
-    },
-    replaceClipInstances: (libraryId, clip) => {
-      const d=data();
-      if(!d.shapes.some(shape=>shape.clip?.libraryId===libraryId))return;
-      push();
-      const next=fitScene({...d,shapes:d.shapes.map(shape=>shape.clip?.libraryId===libraryId?{...shape,clip:structuredClone(clip)}:shape)});
-      set({...next,tool:null,axesTool:null,picks:[]});
+      const d=data(),fresh=placeBelow(d.shapes,newCaptionShape({ar,en}));
+      // Always re-fit: a note that sits under the drawing used to land outside the canvas (invisible, unclickable) when the scene already had shapes.
+      const next=fitScene({...d,shapes:[...d.shapes,fresh]});
+      set({...next,selectedId:fresh.id,tool:null,axesTool:null,picks:[],textComposer:fresh.id});
     },
     removeShape: (id) => {
       push();
       const d = data();
-      const next = fitScene(pruneUnresolved({ ...d, shapes: d.shapes.filter((s) => s.id !== id) }));
-      set({ ...next, selectedId: get().selectedId === id ? null : get().selectedId, axesTool:get().axesTool?.shape===id?null:get().axesTool, picks: [] });
+      const next = pruneUnresolved({ ...d, shapes: d.shapes.filter((s) => s.id !== id) });
+      set({ ...next, selectedId: get().selectedId === id ? null : get().selectedId, axesTool:get().axesTool?.shape===id?null:get().axesTool, picks: [], textComposer: get().textComposer === id ? null : get().textComposer });
     },
     duplicateShape: (id) => {
       const d = data();
@@ -292,31 +321,102 @@ export const useStore = create<Store>((set, get) => {
       if (!src) return;
       push();
       const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...src, id: uid(), sit: undefined }));
-      const placed = placeNextTo(d.shapes, copy);
+      const placed = placeOnTop(d.shapes, withFreshNames(copy, d.shapes, d.style));
       set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool:null, tool:null, picks:[] });
     },
+    copyShape: (id) => {
+      const src = get().shapes.find((x) => x.id === (id ?? get().selectedId));
+      if (!src) { get().notify('info', 'Select a shape first, then press Ctrl+C.'); return; }
+      shapeClipboard = JSON.parse(JSON.stringify(src));
+      get().notify('info', 'Copied. Press Ctrl+V to paste.');
+    },
+    pasteShape: () => {
+      if (!shapeClipboard) { get().notify('info', 'Nothing copied yet. Select a shape and press Ctrl+C.'); return; }
+      const d = data();
+      push();
+      const copy: ShapeInstance = JSON.parse(JSON.stringify({ ...shapeClipboard, id: uid(), sit: undefined }));
+      const placed = placeOnTop(d.shapes, withFreshNames(copy, d.shapes, d.style));
+      set({ shapes: [...d.shapes, placed], selectedId: placed.id, axesTool: null, tool: null, picks: [] });
+    },
+    typeSegment: (real, deg) => {
+      const st = get();
+      const first = st.picks[0];
+      if (st.tool !== 'segment' || st.picks.length !== 1 || !first) return;
+      if (!(real > 0)) { set({ picks: [], notice: notice('error', 'Type a length greater than 0.') }); return; }
+      const d0 = data();
+      const k0 = d0.style.lengthRatio && d0.style.lengthRatio > 0 ? d0.style.lengthRatio : 0;
+      const typed = typedShapes(d0.shapes);
+      /* A free line (not on a shape) is stored exactly and may re-fit the ratio; a line from a shape's point keeps the current ratio. */
+      const freeLine = first.kind === 'world' || first.kind === 'free' ? true : !(first.kind === 'point' && ownerOfRef(d0, first.ref));
+      let k = k0 || bestRatio([real]);
+      let pick: Target = first;
+      let shapes = d0.shapes;
+      if (freeLine && k0) {
+        const kNew = bestRatio([...typed.map((s) => s.typedLength as number), real]);
+        if (kNew !== k0 && typed.length) {
+          const f = k0 / kNew;
+          const c = { x: typed.reduce((a, s) => a + s.offset.x, 0) / typed.length, y: typed.reduce((a, s) => a + s.offset.y, 0) / typed.length };
+          push();
+          shapes = rescaleTyped(d0.shapes, f);
+          pick = rescaleTarget(first, f, c);
+          k = kNew;
+          set({ shapes, picks: [pick] });
+        }
+      }
+      const d = data();
+      const end = typedEnd(d, pick, real, deg, k);
+      if (!end) { set({ picks: [], notice: notice('error', 'Could not read the first point.') }); return; }
+      const before = new Set(d.shapes.map((s) => s.id));
+      set({ style: { ...get().style, lengthRatio: k } });
+      commitTool([pick, end]);
+      if (freeLine) set({ shapes: get().shapes.map((s) => (!before.has(s.id) && s.defId === 'free-poly' ? { ...s, typedLength: real } : s)) });
+    },
     select: (id) => set({ selectedId: id, axesTool:get().axesTool?.shape===id?get().axesTool:null }),
+    reorderShape: (id, dir) => {
+      const shapes = [...get().shapes];
+      const i = shapes.findIndex((s) => s.id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= shapes.length) return;
+      push();
+      const [item] = shapes.splice(i, 1);
+      shapes.splice(j, 0, item);
+      set({ shapes });
+    },
     patchShape: (id, patch, opts) => {
-      const candidate=get().shapes.find(s=>s.id===id);if(candidate?.axes)validateAxes({...candidate,...patch});
+      const candidate=get().shapes.find(s=>s.id===id);if(candidate?.axes)validateAxes({...candidate,...patch});if(candidate?.chart&&(patch.chart||patch.params))validateChart(patch.chart??candidate.chart);
       push();
       const d = data();
       const old = d.shapes.find(s => s.id === id);
       const topologyChanged = (!!old?.solid || !!old?.path) && patch.params?.n !== undefined && patch.params.n !== old.params.n;
       const shapes = d.shapes.map((s) => (s.id === id ? syncArrays(mergeShapePatch(s, { ...patch, ...(topologyChanged ? { sides: [], nudge: {}, nudgeByLang: undefined } : {}) })) : s));
-      let next: SceneData = { ...d, shapes };
+      let next: SceneData = { ...d, shapes, points: followShape(d, id, old, patch) };
       if (topologyChanged) {
         next = pruneUnresolved({ ...next,
           points: d.points.filter(p => ownerOfDef(d, p.def) !== id),
           lines: d.lines.filter(l => ownerOfRef(d, l.a) !== id && ownerOfRef(d, l.b) !== id),
-          marks: d.marks.filter(m => ownerOfRef(d, m.a) !== id && ownerOfRef(d, m.b) !== id),
+          marks: d.marks.filter(m => ('circle' in m ? m.circle !== id : ownerOfRef(d, m.a) !== id && ownerOfRef(d, m.b) !== id)),
         });
       } else next = pruneUnresolved(next);
-      if (opts?.fit) next = fitScene(next);
       set(next);
       if (topologyChanged) get().notify('info', 'Base sides changed: dependent constructions and edge labels were reset. Ctrl+Z restores them.');
     },
     beginDrag: () => push(),
-    dragShape: (id, patch) => set({ shapes: get().shapes.map((s) => (s.id === id ? mergeShapePatch(s, patch) : s)) }),
+    dragDimLine: (id, dist) => {
+      const d = data();
+      const l = d.lines.find((x) => x.id === id);
+      if (!l || !l.dim) return;
+      const ids = new Set([l.a, l.b].map((r) => ('p' in r ? r.p : '')));
+      const v = Math.round(dist * 100) / 100;
+      set({ points: d.points.map((p) => (ids.has(p.id) && p.def.t === 'offset' ? { ...p, def: { ...p.def, dist: v } } : p)) });
+    },
+    dragShape: (id, patch) => {
+      const d = data();
+      const old = d.shapes.find((s) => s.id === id);
+      set({
+        shapes: d.shapes.map((s) => (s.id === id ? mergeShapePatch(s, patch) : s)),
+        points: followShape(d, id, old, patch),
+      });
+    },
     ensureLocalPoint: (shapeId, x, y) => {
       const d = data();
       const hit = d.points.find(p => p.def.t === 'local' && p.def.shape === shapeId && Math.hypot(p.def.x - x, p.def.y - y) < 1e-3);
@@ -329,33 +429,71 @@ export const useStore = create<Store>((set, get) => {
     dragLineLabel: (id, nudge) => set({ lines: get().lines.map((l) => (l.id === id ? { ...l, nudge } : l)) }),
     setCanvas: (canvas) => {
       push();
-      set(fitScene({ ...data(), canvas }));
+      set({ canvas, langView: null });
     },
     setStyle: (patch) => {
       push();
       const d = data();
-      const style = { ...d.style, ...patch };
+      const style = lockedPaperInk({ ...d.style, ...patch });
       set(patch.fill !== undefined ? fitScene({ ...d, style }) : { style });
     },
-    fit: () => {
+    growCanvas: (dir, amount) => {
+      const n = Math.round(amount);
+      if (!Number.isFinite(n) || n < 1) {
+        set({ notice: notice('error', 'Enter how many pixels to add.') });
+        return;
+      }
+      const d = data();
+      const { room, max, axis } = growRoom(d.canvas.w, d.canvas.h, dir);
+      if (room <= 0) {
+        set({ notice: notice('error', `This ${axis} is already at the maximum (${max} px).`) });
+        return;
+      }
+      if (n > room) {
+        set({ notice: notice('error', `The most you can add is ${room} px (maximum ${max} px ${axis}).`) });
+        return;
+      }
+      const vs = d.viewScale || 1;
+      let w = d.canvas.w, h = d.canvas.h, deltaSx = 0, deltaSy = 0;
+      if (dir === 'left' || dir === 'right') {
+        const w2 = w + n;
+        deltaSx = (dir === 'right' ? w / 2 - w2 / 2 : w / 2 + n - w2 / 2) / vs;
+        w = w2;
+      } else {
+        const h2 = h + n;
+        deltaSy = (dir === 'down' ? n / 2 : -n / 2) / vs;
+        h = h2;
+      }
       push();
-      set(fitScene(data()));
+      set({
+        canvas: { w, h },
+        shapes: d.shapes.map((s) => ({ ...s, offset: { x: s.offset.x + deltaSx, y: s.offset.y + deltaSy } })),
+        points: d.points.map((p) => p.def.t === 'world' ? { ...p, def: { ...p.def, x: p.def.x + deltaSx, y: p.def.y + deltaSy } } : p),
+        langView: null,
+      });
+    },
+    fit: () => {
+      const d = data();
+      const ar = cropViewBox(d, 'ar');
+      const en = cropViewBox(d, 'en');
+      push();
+      set({ langView: { ...(ar ? { ar } : {}), ...(en ? { en } : {}) } });
     },
     undo: () => {
       const { past, future } = get();
       if (!past.length) return;
       const prev = past[past.length - 1];
-      set({ ...prev, axesTool:null, past: past.slice(0, -1), future: [snap(data()), ...future], picks: [] });
+      set({ ...prev, axesTool:null, past: past.slice(0, -1), future: [snap(data()), ...future], picks: [], langView: null });
     },
     redo: () => {
       const { past, future } = get();
       if (!future.length) return;
       const nxt = future[0];
-      set({ ...nxt, axesTool:null, past: [...past, snap(data())], future: future.slice(1), picks: [] });
+      set({ ...nxt, axesTool:null, past: [...past, snap(data())], future: future.slice(1), picks: [], langView: null });
     },
     clearAll: () => {
       push();
-      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [], textComposer: null });
+      set({ shapes: [], points: [], lines: [], marks: [], selectedId: null, axesTool:null, picks: [], textComposer: null, langView: null, style: { ...get().style, lengthRatio: undefined } });
     },
     setTheme: (theme) => set({ theme }),
     setFileName: (fileName) => set({ fileName }),
@@ -410,15 +548,20 @@ export const useStore = create<Store>((set, get) => {
         set({ notice: notice('error', stepHint(step)) });
         return;
       }
-      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : target.kind === 'world' ? [] : [target.shape];
+      const owners = (target: Target): (string | undefined)[] => target.kind === 'point' ? [ownerOfRef(st, target.ref)] : target.kind === 'line' ? [ownerOfRef(st, target.a), ownerOfRef(st, target.b)] : target.kind === 'world' ? [] : target.kind === 'circles' ? [target.shape, target.other] : [target.shape];
       const allOwners = [...st.picks, t].flatMap(owners).filter((id): id is string => !!id);
-      if(allOwners.some(id=>st.shapes.find(s=>s.id===id)?.axes)){get().notify('error','Use the axes tools in the right panel.');return;}
+      if(allOwners.some(id=>st.shapes.find(s=>s.id===id)?.axes||st.shapes.find(s=>s.id===id)?.chart)){get().notify('error','Use the chart panel on the right.');return;}
       const hasSolid = allOwners.some(id => st.shapes.find(s => s.id === id)?.solid);
       if (hasSolid && new Set(allOwners).size !== 1) {
         set({ picks: [], notice: notice('error', 'Choose points and edges on the same solid for this construction.') });
         return;
       }
       const picks = [...st.picks, t];
+      if (tool.id === 'segment' && picks.length === 1 && st.toolOpts.length > 0) {
+        set({ picks });
+        get().typeSegment(st.toolOpts.length, st.toolOpts.angle);
+        return;
+      }
       if (tool.openEnded || picks.length < tool.steps.length) {
         set({ picks, notice: notice('info', tool.prompts[Math.min(picks.length, tool.prompts.length - 1)] ?? (tool.openEnded ? 'Click the next point, or press Enter to finish.' : stepHint(tool.steps[Math.min(picks.length, tool.steps.length - 1)]))) });
         return;
@@ -429,14 +572,17 @@ export const useStore = create<Store>((set, get) => {
     patchPoint: (id, patch) => {
       push();
       set({ points: get().points.map((p) => (p.id === id ? { ...p, ...patch } : p)) });
+      refitIfOutside();
     },
     patchLine: (id, patch) => {
       push();
       set({ lines: get().lines.map((l) => (l.id === id ? { ...l, ...patch } : l)) });
+      refitIfOutside();
     },
     patchMark: (id, patch) => {
       push();
-      set({ marks: get().marks.map((m) => (m.id === id && m.kind === 'attachment' ? { ...m, ...patch } : m)) });
+      set({ marks: get().marks.map((m) => (m.id === id && (m.kind === 'attachment' || m.kind === 'angle') ? { ...m, ...patch } as typeof m : m)) });
+      refitIfOutside();
     },
     toggleAnchor: (shapeId, key) => {
       const d = data();
@@ -468,7 +614,16 @@ export const useStore = create<Store>((set, get) => {
     },
     removeLine: (id) => {
       push();
-      set({ lines: get().lines.filter((l) => l.id !== id) });
+      const d = data();
+      const gone = d.lines.find((l) => l.id === id);
+      /* A dimension line belongs to the side it measures: removing that side removes the dimension too. */
+      const measured = (l: ConLine): [Ref, Ref] | null => {
+        const from = (r: Ref) => { const p = 'p' in r ? d.points.find((q) => q.id === r.p) : undefined; return p && p.def.t === 'offset' ? p.def.from : null; };
+        const x = from(l.a), y = from(l.b);
+        return x && y ? [x, y] : null;
+      };
+      const sameSide = (m: [Ref, Ref], l: ConLine) => (refEq(m[0], l.a) && refEq(m[1], l.b)) || (refEq(m[0], l.b) && refEq(m[1], l.a));
+      set({ lines: d.lines.filter((l) => l.id !== id && !(gone && !gone.dim && l.dim && (() => { const m = measured(l); return !!m && sameSide(m, gone); })())) });
     },
     removeMark: (id) => {
       push();
@@ -516,3 +671,7 @@ function ownerCache(d: SceneData, pointId: string): string | undefined {
   const p = d.points.find((q) => q.id === pointId);
   return p ? ownerOfDef(d, p.def) : undefined;
 }
+
+/* Keep the "English digits & symbols in the Arabic image" switch in step with the project style. Registered at module load, so it runs before any component re-renders. */
+setLatinInArabic(!!useStore.getState().style.latinInArabic);
+useStore.subscribe((s) => setLatinInArabic(!!s.style.latinInArabic));

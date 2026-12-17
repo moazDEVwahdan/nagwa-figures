@@ -12,8 +12,11 @@ function polySnaps(p: Vec[], open?: boolean): Vec[] {
   return [...p, ...mids, c];
 }
 
+export const COMPASS_DEG = [0, 45, 90, 135, 180, 225, 270, 315] as const;
+export const SIDE_FRACS = [0.25, 0.5, 0.75] as const;
+
 function rim(c: Vec, r: number): Vec[] {
-  return [0, 45, 90, 135, 180, 225, 270, 315].map(d => {
+  return COMPASS_DEG.map((d) => {
     const t = (d * Math.PI) / 180;
     return { x: c.x + Math.cos(t) * r, y: c.y + Math.sin(t) * r };
   });
@@ -21,7 +24,7 @@ function rim(c: Vec, r: number): Vec[] {
 
 /** Vertices, side midpoints, centres, and 45° rim points on every drawable body. */
 export function forceSnapLocals(s: ShapeInstance): Vec[] {
-  if (s.axes || s.symbol || s.clip || s.caption) return [];
+  if ((s.axes||s.chart) || s.caption) return [];
   const g = geometryOf(s);
   const out: Vec[] = [];
   if (g.circle) {

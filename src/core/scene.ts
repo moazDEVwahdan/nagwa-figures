@@ -1,15 +1,18 @@
 import { axesBounds, defaultAxes } from './axes';
 import { captionSize } from './figureLatex';
+import { defaultChart, plotCorners } from './charts';
 import { DEF_BY_ID, defaultParams, type Geometry } from './shapes2d';
 import { DEFAULT_SOLID, solidSettings } from './shapes3d';
-import type { CanvasSize, FigureCaption, SceneData, ShapeInstance, StyleSettings, UploadedClip, UploadedSymbol, Vec } from './types';
+import { QUESTION_PORTRAIT } from './imageFrames';
+import { FONT_PT, STROKE_PT, captionEm, lockedPaperInk, ptToPx } from './paper';
+import type { CanvasSize, FigureCaption, Lang, SceneData, ShapeInstance, StyleSettings, Vec } from './types';
 
-export const DEFAULT_STYLE: StyleSettings = {
-  stroke: 2.6,
-  fontSize: 38,
-  markSize: 24,
-  arcRadius: 38,
-  dotRadius: 4.5,
+const LEGACY_STYLE: StyleSettings = {
+  stroke: ptToPx(STROKE_PT),
+  fontSize: ptToPx(FONT_PT),
+  markSize: 1,
+  arcRadius: 1,
+  dotRadius: 1,
   fill: 0.66,
   dAsHamza: false,
   italicLetters: true,
@@ -17,9 +20,27 @@ export const DEFAULT_STYLE: StyleSettings = {
   alefForm: 'loop',
 };
 
-export const DEFAULT_CANVAS: CanvasSize = { w: 900, h: 1200 }; // 3:4
+export const DEFAULT_CANVAS: CanvasSize = { w: QUESTION_PORTRAIT.w, h: QUESTION_PORTRAIT.h };
+
+/** Stroke, dots and arrows are absolute paper sizes. They do not shrink when the canvas changes. */
+export const DEFAULT_STYLE: StyleSettings = lockedPaperInk(LEGACY_STYLE);
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRST';
+
+/** Unicode subscript digits for visual subscripts after the alphabet cycles. */
+const SUBSCRIPT_DIGITS = '₀₁₂₃₄₅₆₇₈₉';
+
+/** Convert a number to visual subscript characters (e.g. 12 → ₁₂). */
+function toSubscript(n: number): string {
+  return String(n).split('').map(d => SUBSCRIPT_DIGITS[+d]).join('');
+}
+
+/** Generate a vertex name: A–T for first 20, then A₁, B₁, ... T₁, A₂, B₂... */
+export function vertexName(index: number): string {
+  const base = LETTERS[index % LETTERS.length];
+  const cycle = Math.floor(index / LETTERS.length);
+  return cycle === 0 ? base : `${base}${toSubscript(cycle)}`;
+}
 
 let counter = 0;
 export function uid(): string {
@@ -27,23 +48,11 @@ export function uid(): string {
   return `s${Date.now().toString(36)}${counter}`;
 }
 
-function stampBox(ratio: number): Geometry {
-  const w = ratio <= 1 ? 4 : 4 / ratio, h = ratio <= 1 ? 4 * ratio : 4;
-  return { points: [{ x: -w / 2, y: -h / 2 }, { x: w / 2, y: -h / 2 }, { x: w / 2, y: h / 2 }, { x: -w / 2, y: h / 2 }] };
-}
-
 export function geometryOf(s: ShapeInstance): Geometry {
   if(s.axes)return {points:axesBounds(s.params,s.axes)};
-  if(s.symbol){
-    const vector=s.symbol.variants.en??s.symbol.variants.ar;
-    return stampBox(vector?vector.height/vector.width:1);
-  }
-  if(s.clip){
-    const raster=s.clip.variants.en??s.clip.variants.ar;
-    return stampBox(raster?raster.height/raster.width:1);
-  }
+  if(s.chart)return {points:plotCorners(s.params.w,s.params.h)};
   if(s.caption){
-    const box=captionSize(s.caption.ar,s.caption.en,1);
+    const box=captionSize(s.caption.ar,s.caption.en,captionEm());
     const k=1.05,w=Math.max(box.w*k,1.2),h=Math.max(box.h*k,0.7);
     return {points:[{x:-w/2,y:-h/2},{x:w/2,y:-h/2},{x:w/2,y:h/2},{x:-w/2,y:h/2}]};
   }
@@ -53,18 +62,19 @@ export function geometryOf(s: ShapeInstance): Geometry {
   return DEF_BY_ID[s.defId].build(s.params, s.solid ? solidSettings(s.solid) : undefined);
 }
 
-export function newShape(defId: string): ShapeInstance {
+export function newShape(defId: string, given?: Record<string, number>): ShapeInstance {
   const def = DEF_BY_ID[defId];
-  const params = defaultParams(def);
+  const params = { ...defaultParams(def), ...(given ?? {}) };
   const geo = def.build(params);
-  const n = def.kind==='axes'?0:geo.points.length;
+  const n = def.kind==='axes'||def.kind==='chart'?0:geo.points.length;
   const sideCount = geo.solid?.edges.length ?? (geo.open ? Math.max(0, n - 1) : n);
   const particle = def.id === 'mech-particle' || def.id === 'mech-roller';
   return {
     id: uid(),
     defId,
     params,
-    ...(def.kind==='axes'?{axes:defaultAxes(defId==='axes-3d'?3:2)}:{}),
+    ...(def.kind==='axes'?{axes:defaultAxes(defId==='axes-3d'?3:defId==='axes-1d'?1:2)}:{}),
+    ...(def.kind==='chart'?{chart:defaultChart(defId.replace('chart-','') as 'bar'|'line'|'dot')}:{}),
     ...(def.kind === "solid" ? { solid: JSON.parse(JSON.stringify({ ...DEFAULT_SOLID, ...(defId === "solid-sphere" || defId === "solid-cylinder" || defId === "solid-cone" ? { projection: "orthographic", angle: 25 } : {}) })) } : {}),
     offset: { x: 0, y: 0 },
     rotation: 0,
@@ -73,7 +83,7 @@ export function newShape(defId: string): ShapeInstance {
     scaleY: 1,
     flipX: false,
     flipY: false,
-    names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
+    names: Array.from({ length: n }, (_, i) => vertexName(i)),
     caseMode: 'upper',
     showVertexLabels: n > 2,
     showVertexDots: false,
@@ -83,19 +93,6 @@ export function newShape(defId: string): ShapeInstance {
     nudge: {},
     center: { show: particle, name: def.id === 'mech-charge' ? '' : 'O' },
     locked: false,
-  };
-}
-
-export function newSymbolShape(symbol: UploadedSymbol): ShapeInstance {
-  return {
-    ...newShape('uploaded-symbol'),
-    symbol: structuredClone(symbol),
-    names: [],
-    sides: [],
-    angles: [],
-    showVertexLabels: false,
-    showVertexDots: false,
-    showRightMarks: false,
   };
 }
 
@@ -122,7 +119,7 @@ export function newFreePathShape(worldPts: Vec[], o: { closed?: boolean; curved?
     pathCurved: !!o.curved,
     pathDashed: !!o.dashed,
     offset: { x: cx, y: cy },
-    names: Array.from({ length: n }, (_, i) => LETTERS[i % LETTERS.length]),
+    names: Array.from({ length: n }, (_, i) => vertexName(i)),
     sides: Array.from({ length: closed ? n : n - 1 }, () => ({ text: '', unit: true })),
     angles: Array.from({ length: n }, () => ({ show: false, text: '', arc: true })),
     showVertexLabels: n > 2,
@@ -180,23 +177,9 @@ export function newCaptionShape(caption: FigureCaption): ShapeInstance {
   };
 }
 
-export function newClipShape(clip: UploadedClip): ShapeInstance {
-  return {
-    ...newShape('uploaded-clip'),
-    clip: structuredClone(clip),
-    names: [],
-    sides: [],
-    angles: [],
-    showVertexLabels: false,
-    showVertexDots: false,
-    showRightMarks: false,
-    center: { show: false, name: 'O' },
-  };
-}
-
 /** Keep per-vertex arrays in sync when the vertex count changes (regular n-gon). */
 export function syncArrays(s: ShapeInstance): ShapeInstance {
-  if(s.axes||s.symbol||s.clip||s.caption)return s;
+  if(s.axes||s.caption||s.chart)return s;
   if (s.path && s.params.n !== s.path.length) s = { ...s, params: { ...s.params, n: s.path.length } };
   const geo = geometryOf(s);
   const n = geo.points.length;
@@ -205,7 +188,7 @@ export function syncArrays(s: ShapeInstance): ShapeInstance {
   const fix = <T,>(arr: T[], make: (i: number) => T) => Array.from({ length: n }, (_, i) => arr[i] ?? make(i));
   return {
     ...s,
-    names: fix(s.names, (i) => LETTERS[i % LETTERS.length]),
+    names: fix(s.names, (i) => vertexName(i)),
     sides: Array.from({ length: edges }, (_, i) => s.sides[i] ?? { text: '', unit: true }),
     angles: fix(s.angles, () => ({ show: false, text: '', arc: true })),
   };
@@ -238,6 +221,13 @@ export function mergeShapePatch(s: ShapeInstance, patch: Partial<ShapeInstance>)
   const next = { ...s, ...patch };
   const resized = patch.scale !== undefined || patch.scaleX !== undefined || patch.scaleY !== undefined || patch.params !== undefined;
   const moved = patch.offset !== undefined || patch.rotation !== undefined;
+  /* A body placed from the Constructions tab stays glued to its plane: moving it only slides it along the supporting line. Rotating it by hand still frees it. */
+  if (s.sit && patch.offset !== undefined && patch.rotation === undefined && !resized) {
+    const { at, along } = s.sit;
+    const len = Math.hypot(along.x, along.y) || 1, ux = along.x / len, uy = along.y / len;
+    const t = (patch.offset.x - s.offset.x) * ux + (patch.offset.y - s.offset.y) * uy;
+    return sitOnPoint({ ...next, offset: s.offset }, { x: at.x + t * ux, y: at.y + t * uy }, along);
+  }
   if (moved && !resized) return { ...next, sit: undefined };
   if (next.sit && resized) return sitOnPoint(next, next.sit.at, next.sit.along);
   return next;
@@ -309,13 +299,24 @@ export function unionBounds(list: Bounds[]): Bounds {
   };
 }
 
-/** Place a freshly created shape to the right of the existing group (then the caller re-fits). */
-export function placeNextTo(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
+/** Stack a new shape on the centre of the existing ones. Their offsets stay put. */
+export function placeOnTop(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
   if (existing.length === 0) return s;
   const group = unionBounds(existing.map(boundsUnits));
   const mine = boundsUnits(s);
-  const gap = Math.max((group.maxx - group.minx) * 0.4, 2);
-  return { ...s, offset: { x: group.maxx + gap - mine.minx, y: (group.miny + group.maxy) / 2 } };
+  const dx = (group.minx + group.maxx) / 2 - (mine.minx + mine.maxx) / 2;
+  const dy = (group.miny + group.maxy) / 2 - (mine.miny + mine.maxy) / 2;
+  return { ...s, offset: { x: s.offset.x + dx, y: s.offset.y + dy } };
+}
+
+/** Sit a note under the drawing. World Y is up, so page-below is toward miny (the previous maxy offset painted above). */
+export function placeBelow(existing: ShapeInstance[], s: ShapeInstance): ShapeInstance {
+  if (existing.length === 0) return s;
+  const group = unionBounds(existing.map(boundsUnits));
+  const mine = boundsUnits(s);
+  const dx = (group.minx + group.maxx) / 2 - (mine.minx + mine.maxx) / 2;
+  const dy = group.miny - 0.55 - mine.maxy;
+  return { ...s, offset: { x: s.offset.x + dx, y: s.offset.y + dy } };
 }
 
 export interface Placed {
@@ -341,4 +342,16 @@ export function placeShape(s: ShapeInstance, G: number, canvas: CanvasSize): Pla
     ...(geo.circles ?? []).flatMap(c => [{ x: c.cx - c.r, y: c.cy }, { x: c.cx + c.r, y: c.cy }, { x: c.cx, y: c.cy - c.r }, { x: c.cx, y: c.cy + c.r }]),
   ].map(map);
   return { pts: geo.points.map(map), center, circle, geo, ...(extra.length || geo.solid ? { boundsPts: extra.length ? extra : geo.solid!.bounds.map(map) } : {}) };
+}
+
+/** Scene as drawn in one language: every shape sits at its shared offset plus that language's own shift. */
+export function dataForLang(data: SceneData, lang: Lang): SceneData {
+  if (!data.shapes.some((s) => s.langShift?.[lang])) return data;
+  return { ...data, shapes: data.shapes.map((s) => { const k = s.langShift?.[lang]; return k ? { ...s, offset: { x: s.offset.x + k.x, y: s.offset.y + k.y }, langShift: undefined } : s; }) };
+}
+
+/** One shape as drawn in one language (for hit-testing and handles). */
+export function shapeForLang(s: ShapeInstance, lang: Lang): ShapeInstance {
+  const k = s.langShift?.[lang];
+  return k ? { ...s, offset: { x: s.offset.x + k.x, y: s.offset.y + k.y }, langShift: undefined } : s;
 }

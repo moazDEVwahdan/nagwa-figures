@@ -1,16 +1,20 @@
+import { ChartInspector } from './ChartInspector';
 import { AxesInspector } from './AxesInspector';
-import { ClipInspector, ClipPreview } from './ClipsPanel';
-import { SymbolInspector, SymbolPreview } from './SymbolsPanel';
 import { useEffect, useState } from 'react';
-import { formatNumber, localizeName } from '../core/labels';
+import { ALEF_LOOP, VERTEX_AR_LETTERS, formatNumber, localizeName, shownArabicName, vertexArabicPlain } from '../core/labels';
+import '../mathpad.css';
+import { ALEF_GLYPH, FONT_ALEF, FONT_AR_MATH } from '../core/fonts';
 import { geometryOf, resampleFreePath } from '../core/scene';
-import { buildWorld, ownerOfRef, refName, spatialDistance, vlen, vsub } from '../core/world';
+import { buildWorld, ownerOfDef, ownerOfRef, refEq, refName, spatialDistance, vlen, vsub } from '../core/world';
 import { DEF_BY_ID, sideLengths } from '../core/shapes2d';
 import { useStore } from '../core/store';
 import { solidSettings } from '../core/shapes3d';
 import type { SolidSettings, ShapeInstance } from '../core/types';
 import { ShapeIcon } from './ShapeIcon';
 import { Tooltip } from './Tooltip';
+import { ColorSwatches } from './ColorSwatches';
+import { effectiveForceSymbol, forceSymbolName } from '../core/forceSymbols';
+import { ForceSymbolPicker } from './ForceSymbolPicker';
 
 function NumField({ label, value, onCommit, min, max, step, suffix }: { label: string; value: number; onCommit: (n: number) => void; min?: number; max?: number; step?: number; suffix?: string }) {
   const [txt, setTxt] = useState(String(value));
@@ -34,15 +38,17 @@ function NumField({ label, value, onCommit, min, max, step, suffix }: { label: s
   );
 }
 
-function TextField({ value, onCommit, placeholder, width }: { value: string; onCommit: (t: string) => void; placeholder?: string; width?: number }) {
+function TextField({ value, onCommit, placeholder, width, className, label, dir }: { value: string; onCommit: (t: string) => void; placeholder?: string; width?: number; className?: string; label?: string; dir?: 'ltr' | 'rtl' }) {
   const [txt, setTxt] = useState(value);
   useEffect(() => setTxt(value), [value]);
   return (
     <input
-      className="txt"
+      className={className ? `txt ${className}` : 'txt'}
       style={width ? { width } : undefined}
       value={txt}
       placeholder={placeholder}
+      aria-label={label}
+      dir={dir}
       onChange={(e) => setTxt(e.target.value)}
       onBlur={() => txt !== value && onCommit(txt)}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
@@ -52,13 +58,24 @@ function TextField({ value, onCommit, placeholder, width }: { value: string; onC
 
 const PRESETS = [0, 30, 45, 60, 90, 120, 135, 150, 180];
 
+function pointKind(t: string): string {
+  if (t === 'foot') return 'foot';
+  if (t === 'cross' || t === 'lineCircle' || t === 'circs') return 'intersection';
+  if (t === 'ratio') return 'on a line';
+  if (t === 'circ') return 'on circle';
+  if (t === 'local') return 'free';
+  return 'derived';
+}
+
 function ConstructionList() {
   const points = useStore((s) => s.points);
   const lines = useStore((s) => s.lines);
   const marks = useStore((s) => s.marks);
   const shapes = useStore((s) => s.shapes);
+  const style = useStore((s) => s.style);
   const { patchPoint, patchLine, patchMark, removePoint, removeLine, removeMark, clearConstructions, clearPoints, clearLines, clearMarks } = useStore.getState();
-  if (!points.length && !lines.length && !marks.length) return null;
+  const listedPoints = points.filter((p) => p.name.trim() || p.showLabel || p.dot);
+  if (!listedPoints.length && !lines.length && !marks.length) return null;
   const st = useStore.getState();
   const data = { canvas: st.canvas, shapes: st.shapes, points: st.points, lines: st.lines, marks: st.marks, style: st.style, viewScale: st.viewScale };
   const nm = (r: Parameters<typeof refName>[1]) => refName(data, r);
@@ -83,7 +100,7 @@ function ConstructionList() {
           <button className="mini danger" style={{ marginLeft: 'auto' }} onClick={clearConstructions}>Remove all</button>
         </Tooltip>
       </div>
-      {points.length > 0 && (
+      {listedPoints.length > 0 && (
         <>
           <div className="group-title">
             Points
@@ -94,15 +111,26 @@ function ConstructionList() {
             </span>
           </div>
           <div className="cons">
-            {points.map((p) => (
-              <div key={p.id} className="con-row">
-                <TextField value={p.name} width={38} onCommit={(t) => patchPoint(p.id, { name: t.toUpperCase(), showLabel: t.trim() !== '' })} />
-                <span className="muted small">{p.def.t === 'foot' ? 'foot' : p.def.t === 'cross' || p.def.t === 'lineCircle' ? 'intersection' : p.def.t === 'ratio' ? 'on a line' : p.def.t === 'circ' ? 'on circle' : p.def.t === 'local' ? 'free' : 'derived'}</span>
-                <label className="check tiny"><input type="checkbox" checked={p.showLabel} onChange={(e) => patchPoint(p.id, { showLabel: e.target.checked })} />name</label>
-                <label className="check tiny"><input type="checkbox" checked={p.dot} onChange={(e) => patchPoint(p.id, { dot: e.target.checked })} />dot</label>
-                <button className="icon-btn danger" onClick={() => removePoint(p.id)} aria-label="Delete point">✕</button>
+            {listedPoints.map((p) => {
+              const own = shapes.find((s) => s.id === ownerOfDef(data, p.def));
+              const caseMode = own?.caseMode ?? 'upper';
+              const arabic = shownArabicName(p.name, p.nameAr, caseMode, style);
+              const autoArabic = shownArabicName(p.name, undefined, caseMode, style);
+              return (
+              <div key={p.id} className="con-row con-point">
+                <TextField className="con-name-en" dir="ltr" label={`English name ${p.name || p.id}`} value={p.name} onCommit={(t) => { const name = t.toUpperCase(); patchPoint(p.id, { name, showLabel: name.trim() !== '' || !!p.nameAr?.trim() }); }} />
+                <span className="con-point-kind muted small">{pointKind(p.def.t)}</span>
+                <TextField className={p.nameAr === undefined && localizeName(p.name, 'ar', caseMode, style).includes('\uE000') ? 'con-name-ar loop' : 'con-name-ar'} dir="rtl" label={`Arabic name ${p.name || p.id}`} value={arabic} onCommit={(t) => { const next = t.trim(); patchPoint(p.id, { nameAr: next === autoArabic ? undefined : next, showLabel: p.name.trim() !== '' || next !== '' }); }} />
+                <div className="con-point-tools">
+                  <label className="check tiny"><input type="checkbox" checked={p.showLabel} onChange={(e) => patchPoint(p.id, { showLabel: e.target.checked })} />name</label>
+                  <label className="check tiny"><input type="checkbox" checked={!!p.circled} onChange={(e) => patchPoint(p.id, { circled: e.target.checked })} />circle</label>
+                  <ColorSwatches label={`Colour ${p.name || p.id}`} value={p.color} onPick={(hex) => patchPoint(p.id, { color: hex })} />
+                  <label className="check tiny"><input type="checkbox" checked={p.dot} onChange={(e) => patchPoint(p.id, { dot: e.target.checked })} />dot</label>
+                  <button className="icon-btn danger" onClick={() => removePoint(p.id)} aria-label="Delete point">✕</button>
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
@@ -129,12 +157,32 @@ function ConstructionList() {
                   {l.curve==='spline'&&<span className="muted small">curve</span>}
                   <button className="icon-btn danger" onClick={() => removeLine(l.id)} aria-label="Delete line">✕</button>
                 </div>
+                {(()=>{
+                  const w=buildWorld(data),A=w.ref(l.a),B=w.ref(l.b),bp='p' in l.b?points.find(p=>p.id===(l.b as {p:string}).p):undefined;
+                  if(!A||!B||!bp||l.curve||!((bp.def.t==='offset'&&refEq(bp.def.from,l.a))||bp.def.t==='world'))return null;
+                  const len=Math.hypot(B.x-A.x,B.y-A.y),ang=Math.atan2(B.y-A.y,B.x-A.x)*180/Math.PI;
+                  const move=(L:number,deg:number)=>{
+                    if(!(L>0))return;
+                    if(bp.def.t==='offset')patchPoint(bp.id,{def:{...bp.def,dist:L,angle:deg}});
+                    else{const r=deg*Math.PI/180;patchPoint(bp.id,{def:{t:'world',x:A.x+Math.cos(r)*L,y:A.y+Math.sin(r)*L}});}
+                  };
+                  return <div className="fields"><NumField label="Length" value={Math.round(len*100)/100} min={0.05} step={0.1} onCommit={(v)=>move(v,ang)}/><NumField label="Angle °" value={Math.round(ang*10)/10} min={-360} max={360} onCommit={(v)=>move(len,v)}/></div>;
+                })()}
+                <div className="fields"><label className="field"><span>Arrowheads</span><select aria-label="Arrowhead count" value={l.heads??1} onChange={e=>patchLine(l.id,{heads:Number(e.target.value)===2?2:undefined})}><option value="1">Single</option><option value="2">Double</option></select></label><label className="check" style={{alignSelf:'end'}}><input type="checkbox" checked={!!l.caps} onChange={e=>patchLine(l.id,{caps:e.target.checked||undefined})} />End bars (dimension)</label></div>
+                {l.kind==='force'&&<><label className="check"><input type="checkbox" checked={!!l.vec} onChange={e=>patchLine(l.id,{vec:e.target.checked||undefined})} />Vector arrow over the symbol</label><div className="fields"><label className="field"><span>Symbol position</span><select aria-label="Symbol position" value={l.labelPos??'auto'} onChange={e=>patchLine(l.id,{labelPos:e.target.value==='auto'?undefined:e.target.value as 'end'|'middle'|'start'})}><option value="auto">Auto (end / middle)</option><option value="end">At the arrow tip</option><option value="middle">Middle of the line</option><option value="start">Near the start</option></select></label><label className="field"><span>Side</span><button type="button" className="btn sm" onClick={()=>patchLine(l.id,{labelSide:(l.labelSide??1)===1?-1:1})}>Flip side</button></label></div></>}
+                {l.kind==='force'&&<div className="field"><span>Symbol</span>
+                  <ForceSymbolPicker label={`Force symbol ${nm(l.a)}${nm(l.b)}`} value={l.symbol} auto={effectiveForceSymbol(lines.map(x=>x.id===l.id?{...x,symbol:undefined}:x),{...l,symbol:undefined})} onPick={(next)=>{
+                    const sym=effectiveForceSymbol(lines.map(x=>x.id===l.id?{...x,symbol:next}:x),{...l,symbol:next});
+                    const clash=sym!=='none'&&lines.some(x=>x.id!==l.id&&x.kind==='force'&&effectiveForceSymbol(lines,x)===sym);
+                    if(clash&&!window.confirm(`The symbol ${forceSymbolName(sym)} is already used by another force. Use it again?`))return;
+                    patchLine(l.id,{symbol:next});
+                  }}/></div>}
                 <div className="con-tools">
                   <TextField value={l.label.text} placeholder="hidden" onCommit={(t) => patchLine(l.id, { label: { ...l.label, text: t } })} />
                   <label className="check tiny"><input type="checkbox" checked={l.label.unit} onChange={(e) => patchLine(l.id, { label: { ...l.label, unit: e.target.checked } })} />cm</label>
                   <label className="check tiny"><input type="checkbox" checked={l.dashed} onChange={(e) => patchLine(l.id, { dashed: e.target.checked })} />dash</label>
                   <select aria-label={`Arrow on ${nm(l.a)}${nm(l.b)}`} value={l.arrow??'none'} onChange={e=>patchLine(l.id,{arrow:e.target.value as typeof l.arrow})}><option value="none">no arrow</option><option value="start">start</option><option value="end">end</option><option value="both">both</option><option value="middle">middle</option></select>
-                  <label className="field tiny"><span>weight</span><input aria-label={`Line weight ${nm(l.a)}${nm(l.b)}`} type="number" min={.5} max={4} step={.1} value={l.weight??1} onChange={e=>patchLine(l.id,{weight:Math.max(.5,Math.min(4,Number(e.target.value)||1))})}/></label>
+                  <ColorSwatches label={`Colour ${nm(l.a)}${nm(l.b)}`} value={l.color} onPick={(hex)=>patchLine(l.id,{color:hex})}/>
                 </div>
               </div>
             ))}
@@ -161,9 +209,18 @@ function ConstructionList() {
                   </label>}
                   <button className="icon-btn danger" onClick={() => removeMark(m.id)} aria-label={`Delete ${m.item}`}>✕</button>
                 </div>
+              ) : m.kind==='angle' ? (
+                <div key={m.id} className="con-row">
+                  <span className="muted small">angle {nm(m.a)}{nm(m.at)}{nm(m.b)}</span>
+                  <TextField value={m.text} placeholder="no label" onCommit={(t)=>patchMark(m.id,{text:t.slice(0,20)})}/>
+                  <label className="check tiny"><input type="checkbox" checked={!!m.fill} onChange={e=>patchMark(m.id,{fill:e.target.checked})}/>fill</label>
+                  <label className="slider"><span>size <b>{(m.size??1).toFixed(1)}</b></span><input aria-label="Angle arc size" type="range" min={.5} max={4} step={.1} value={m.size??1} onChange={e=>patchMark(m.id,{size:Number(e.target.value)})}/></label>
+                  <ColorSwatches label="Angle colour" value={m.color} onPick={(hex)=>patchMark(m.id,{color:hex})}/>
+                  <button className="icon-btn danger" onClick={() => removeMark(m.id)} aria-label="Delete angle">✕</button>
+                </div>
               ) : (
                 <button key={m.id} className="chip sm" onClick={() => removeMark(m.id)} title="Remove this mark">
-                  {m.kind === 'right' ? '∟ right angle' : m.kind === 'tick' ? `${nm(m.a)}${nm(m.b)} ticks ×${m.n}` : `${nm(m.a)}${nm(m.b)} » ×${m.n}`} ✕
+                  {m.kind === 'right' ? '∟ right angle' : 'circle' in m ? `${m.kind === 'tick' ? 'circle ticks' : 'circle »'} ×${m.n}` : m.kind === 'tick' ? `${nm(m.a)}${nm(m.b)} ticks ×${m.n}` : `${nm(m.a)}${nm(m.b)} » ×${m.n}`} ✕
                 </button>
               )
             ))}
@@ -179,7 +236,7 @@ export function Inspector() {
   const shapes = useStore((s) => s.shapes);
   const selectedId = useStore((s) => s.selectedId);
   const style = useStore((s) => s.style);
-  const { select, patchShape, removeShape, duplicateShape } = useStore.getState();
+  const { select, patchShape, removeShape, duplicateShape, reorderShape } = useStore.getState();
   const sel = shapes.find((s) => s.id === selectedId);
 
   return (
@@ -187,30 +244,46 @@ export function Inspector() {
       <div className="insp-title">Layers</div>
       {shapes.length === 0 && <div className="muted">No shapes yet.</div>}
       <div className="layers">
-        {shapes.map((s, i) => (
-          <button key={s.id} className={`layer ${s.id === selectedId ? 'on' : ''}`} onClick={() => select(s.id)}>
-            {s.symbol?<span className="layer-symbol-icon"><SymbolPreview symbol={s.symbol}/></span>:s.clip?<span className="layer-symbol-icon"><ClipPreview clip={s.clip} size={22}/></span>:<ShapeIcon defId={s.defId} size={22} />}
-            <span>{s.caption?(s.caption.en.trim()||s.caption.ar.trim()||'Text'):s.clip?.name??s.symbol?.name??DEF_BY_ID[s.defId].label}</span>
-            <small>#{i + 1}</small>
-          </button>
-        ))}
+        {[...shapes].reverse().map((s) => {
+          const i = shapes.indexOf(s);
+          return (
+          <div key={s.id} className={`layer ${s.id === selectedId ? 'on' : ''}`}>
+            <button type="button" className="layer-pick" onClick={() => select(s.id)}>
+              <ShapeIcon defId={s.defId} size={22} />
+              <span>{s.caption?(s.caption.ar.trim()||s.caption.en.trim()||'Text'):DEF_BY_ID[s.defId].label}</span>
+            </button>
+            <span className="layer-order">
+              <button type="button" aria-label="Bring forward" title="Bring forward" disabled={i === shapes.length - 1} onClick={() => reorderShape(s.id, 1)}>↑</button>
+              <button type="button" aria-label="Send backward" title="Send backward" disabled={i === 0} onClick={() => reorderShape(s.id, -1)}>↓</button>
+            </span>
+          </div>
+          );
+        })}
       </div>
       <ConstructionList />
       {sel?.axes && <AxesInspector key={sel.id} s={sel} />}
-      {sel?.symbol&&<div className="panel"><div className="insp-title">{sel.symbol.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><SymbolInspector symbolId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
-      {sel?.clip&&<div className="panel"><div className="insp-title">{sel.clip.name}<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><ClipInspector clipId={sel.id}/><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
-      {sel?.caption&&<div className="panel"><div className="insp-title">Text<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><Tooltip tip="Arabic and English are edited separately in the bar above the drawing. Math goes in backticks, like QMS."><button type="button" className="btn wide" onClick={()=>useStore.getState().setTextComposer(sel.id)}>Edit Arabic / English</button></Tooltip><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
-      {sel && !sel.axes && !sel.symbol && !sel.clip && !sel.caption && <ShapePanel s={sel} style={style} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
+      {sel?.chart && <ChartInspector key={sel.id} s={sel} />}
+      {sel?.caption&&<div className="panel"><div className="insp-title">Text<span className="actions"><Tooltip tip="Duplicate" side="bottom"><button className="icon-btn" onClick={()=>duplicateShape(sel.id)}>⧉</button></Tooltip><Tooltip tip="Delete (Del)" side="bottom"><button className="icon-btn danger" onClick={()=>removeShape(sel.id)}>✕</button></Tooltip></span></div><Tooltip tip="Arabic and English are edited separately in the bar above the drawing. Math goes in $...$."><button type="button" className="btn wide" onClick={()=>useStore.getState().setTextComposer(sel.id)}>Edit Arabic / English</button></Tooltip><TransformFields s={sel} patch={(p,fit)=>patchShape(sel.id,p,{fit})}/></div>}
+      {sel && !sel.axes && !sel.chart && !sel.caption && <ShapePanel s={sel} style={style} patch={(p, fit) => patchShape(sel.id, p, { fit })} onDelete={() => removeShape(sel.id)} onDup={() => duplicateShape(sel.id)} />}
     </aside>
   );
 }
 
 function TransformFields({s,patch}:{s:ShapeInstance;patch:(p:Partial<ShapeInstance>,fit?:boolean)=>void}){
-  return <><div className="group-title">Position &amp; size</div><div className="fields"><label className="field"><span>X</span><input type="number" step="any" value={Number(s.offset.x.toFixed(2))} onChange={e=>patch({offset:{...s.offset,x:Number(e.target.value)||0}})}/></label><label className="field"><span>Y</span><input type="number" step="any" value={Number(s.offset.y.toFixed(2))} onChange={e=>patch({offset:{...s.offset,y:Number(e.target.value)||0}})}/></label></div><div className="fields"><label className="field"><span>Rotation °</span><input type="number" value={s.rotation} onChange={e=>patch({rotation:Number(e.target.value)||0},true)}/></label><label className="field"><span>Scale %</span><input type="number" min="10" max="1000000000" value={Math.round(s.scale*100)} onChange={e=>{const n=Number(e.target.value);if(n>=10)patch({scale:n/100});}}/></label></div><div className="split2"><label className="check"><input type="checkbox" checked={s.flipX} onChange={e=>patch({flipX:e.target.checked},true)}/>Flip horizontal</label><label className="check"><input type="checkbox" checked={s.flipY} onChange={e=>patch({flipY:e.target.checked},true)}/>Flip vertical</label></div></>;
+  return <><div className="group-title">Position &amp; size</div><div className="fields"><label className="field"><span>X</span><input type="number" step="any" value={Number(s.offset.x.toFixed(2))} onChange={e=>patch({offset:{...s.offset,x:Number(e.target.value)||0}})}/></label><label className="field"><span>Y</span><input type="number" step="any" value={Number(s.offset.y.toFixed(2))} onChange={e=>patch({offset:{...s.offset,y:Number(e.target.value)||0}})}/></label></div><div className="fields"><label className="field"><span>Rotation °</span><input type="number" value={s.rotation} onChange={e=>patch({rotation:Number(e.target.value)||0},true)}/></label>{!s.caption&&<label className="field"><span>Scale %</span><input type="number" min="10" max="1000000000" value={Math.round(s.scale*100)} onChange={e=>{const n=Number(e.target.value);if(n>=10)patch({scale:n/100});}}/></label>}</div><div className="split2"><label className="check"><input type="checkbox" checked={s.flipX} onChange={e=>patch({flipX:e.target.checked},true)}/>Flip horizontal</label><label className="check"><input type="checkbox" checked={s.flipY} onChange={e=>patch({flipY:e.target.checked},true)}/>Flip vertical</label></div></>;
+}
+
+/** Palette / cell glyph: the exam-figure alif is drawn with the Arabic math font, like the keyboard. */
+function arKey(c: string) {
+  if (c === ALEF_LOOP) return <span style={{ fontFamily: FONT_ALEF }}>{ALEF_GLYPH}</span>;
+  if (c && c.codePointAt(0)! >= 0x1ee00) return <span style={{ fontFamily: FONT_AR_MATH }}>{c}</span>;
+  return c || '—';
 }
 
 function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeInstance; style: { dAsHamza: boolean; arabicTatweel: boolean; alefForm: 'hamza' | 'loop' }; patch: (p: Partial<ShapeInstance>, fit?: boolean) => void; onDelete: () => void; onDup: () => void }) {
   const def = DEF_BY_ID[s.defId];
+  const [pickIdx, setPickIdx] = useState<number | null>(null);
+  useEffect(() => setPickIdx(null), [s.id]);
   const geo = geometryOf(s);
   const n = geo.points.length;
   const setParam = (key: string, v: number) => {
@@ -258,7 +331,7 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
 
       <div className="group-title">Dimensions <small>for the drawing only — figure is auto-scaled</small></div>
       <div className="fields">
-        {def.params.map((p) =>
+        {def.params.filter((p) => !p.show || p.show(s.params)).map((p) =>
           p.options ? (
             <label className="field" key={p.key}>
               <span>{p.label}</span>
@@ -274,6 +347,9 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
 
       {geo.solid && <SolidControls s={s} patch={patch} />}
 
+      <div className="group-title">Colour</div>
+      <div className="field"><span>Outline</span><ColorSwatches label="Outline colour" value={s.color} onPick={(hex) => patch({ color: hex })} /></div>
+      <div className="field"><span>Fill</span><ColorSwatches label="Fill colour" value={s.fillColor} onPick={(hex) => patch({ fillColor: hex })} /></div>
       <div className="group-title">Position &amp; rotation</div>
       <div className="fields">
         <NumField label="X" value={Math.round(s.offset.x * 100) / 100} onCommit={(v) => patch({ offset: { ...s.offset, x: v } })} />
@@ -323,10 +399,30 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
             {s.names.map((nm, i) => (
               <div key={i} className="name-cell">
                 <TextField value={nm} width={46} onCommit={(t) => setArr('names', i, t.toUpperCase())} />
-                <small className="ar-preview">{localizeName(nm, 'ar', s.caseMode, figStyle)}</small>
+                <button type="button" className={`ar-pick ${pickIdx === i ? 'on' : ''}`} dir="rtl" title="Pick the Arabic letter" aria-label={`Arabic letter for ${nm}`} onClick={() => setPickIdx(pickIdx === i ? null : i)}>{arKey(vertexArabicPlain(s, i, figStyle))}</button>
               </div>
             ))}
           </div>
+          {pickIdx !== null && pickIdx < s.names.length && (() => {
+            const taken = new Set(s.names.map((_, j) => (j === pickIdx ? '' : vertexArabicPlain(s, j, figStyle))));
+            const free = VERTEX_AR_LETTERS.filter((c) => !taken.has(c));
+            const choose = (c: string | null) => {
+              const arr = Array.from({ length: s.names.length }, (_, j) => s.namesAr?.[j] ?? null);
+              arr[pickIdx] = c;
+              patch({ namesAr: arr });
+              setPickIdx(null);
+            };
+            return (
+              <div className="ar-palette" role="dialog" aria-label="Arabic vertex letters" dir="rtl">
+                <span className="ar-palette-title">حرف الرأس {s.names[pickIdx] || pickIdx + 1}</span>
+                <div className="ar-palette-row">
+                  {free.map((c) => <button key={c} type="button" className="ar-palette-key" onClick={() => choose(c)}>{arKey(c)}</button>)}
+                </div>
+                <button type="button" className="ar-palette-auto" onClick={() => choose(null)}>تلقائي</button>
+                <button type="button" className="ar-palette-close" aria-label="Close" onClick={() => setPickIdx(null)}>✕</button>
+              </div>
+            );
+          })()}
 
           <div className="group-title">
             {geo.solid ? "Edge lengths" : "Side lengths"}
@@ -362,7 +458,7 @@ function ShapePanel({ s, style: figStyle, patch, onDelete, onDup }: { s: ShapeIn
             {s.angles.map((an, i) => (
               <div key={i} className="row-item">
                 <label className="check tiny"><input type="checkbox" checked={an.show} onChange={(e) => setArr('angles', i, { ...an, show: e.target.checked })} /><b>∠{s.names[i]}</b></label>
-                <TextField value={an.text} placeholder="auto" onCommit={(t) => setArr('angles', i, { ...an, text: t })} />
+                <TextField value={an.text} placeholder="Actual angle" onCommit={(t) => setArr('angles', i, { ...an, text: t })} />
                 <label className="check tiny"><input type="checkbox" checked={an.arc} onChange={(e) => setArr('angles', i, { ...an, arc: e.target.checked })} />arc</label>
               </div>
             ))}

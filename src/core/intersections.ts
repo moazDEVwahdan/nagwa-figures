@@ -20,6 +20,20 @@ export function lineCircleTs(a: Vec, b: Vec, c: Vec, r: number): number[] {
   const s = Math.sqrt(disc);
   return [(-B - s) / (2 * A), (-B + s) / (2 * A)].sort((p, q) => p - q);
 }
+/** Both intersections of two circles, ordered by angle around the first centre (y up). */
+export function circleCircle(c1: Vec, r1: number, c2: Vec, r2: number): Vec[] {
+  const dx = c2.x - c1.x, dy = c2.y - c1.y, d = Math.hypot(dx, dy);
+  if (!(r1 > 0) || !(r2 > 0) || d < 1e-9 || d > r1 + r2 + 1e-6 || d < Math.abs(r1 - r2) - 1e-6) return [];
+  const a = (r1 * r1 - r2 * r2 + d * d) / (2 * d);
+  const h2 = r1 * r1 - a * a;
+  if (h2 < -1e-6) return [];
+  const h = Math.sqrt(Math.max(0, h2));
+  const ux = dx / d, uy = dy / d, px = c1.x + a * ux, py = c1.y + a * uy;
+  const pts = h < 1e-6
+    ? [{ x: px, y: py }]
+    : [{ x: px - uy * h, y: py + ux * h }, { x: px + uy * h, y: py - ux * h }];
+  return pts.sort((p, q) => Math.atan2(p.y - c1.y, p.x - c1.x) - Math.atan2(q.y - c1.y, q.x - c1.x));
+}
 export function lineCircleAt(a: Vec, b: Vec, c: Vec, r: number, which: 0 | 1): Vec | null {
   const ts = lineCircleTs(a, b, c, r);
   const t = ts[Math.min(which, ts.length - 1)];

@@ -1,22 +1,23 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useCustomStore } from '../core/customStore';
 import { SHAPE_DEFS } from '../core/shapes2d';
 import { CSV_TEMPLATE, previewCsv, type CsvPreview } from '../core/csv';
 import { importCsvBatch, useBatchStore, switchBatchRow, setBatchReviewed, pauseBatch, resumeBatch } from '../core/batch';
 import { useStore } from '../core/store';
-import { download, type ExportFormat } from '../core/exportImage';
+import { download } from '../core/exportImage';
 import { exportBatchZip } from '../core/exportBatch';
 
 export function BatchImport(){
   const input=useRef<HTMLInputElement>(null);
   const [open,setOpen]=useState(false),[text,setText]=useState(''),[preview,setPreview]=useState<CsvPreview|null>(null),[err,setErr]=useState('');
   const existing=useBatchStore(s=>s.rows.length>0);
-  const check=(value:string)=>{setText(value);setErr('');setPreview(previewCsv(value,useCustomStore.getState().shapes,useStore.getState().style));};
+  const check=(value:string)=>{const s=useStore.getState();setText(value);setErr('');setPreview(previewCsv(value,useCustomStore.getState().shapes,s.style,Math.min(s.canvas.w,s.canvas.h)));};
   return <>
     <button className="btn" onClick={()=>setOpen(true)}>CSV batch</button>
-    {open&&<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
+    {open&&createPortal(<div className="modal-backdrop"><section className="batch-modal" role="dialog" aria-modal="true" aria-label="Import CSV batch">
       <div className="batch-heading"><h2>Import images from CSV</h2><button className="btn" onClick={()=>setOpen(false)}>Close</button></div>
-      <p>One row per image. Import creates editable 2D/3D figures; review and complete each image using the existing tools. Up to 200 images, 2 MB. New images use the current drawing's Line weight, Label size and Figure size.</p>
+      <p>One row per image. Import creates editable 2D/3D figures; review and complete each image using the existing tools. Up to 200 images, 2 MB. New images use the current drawing's Line weight and Label size.</p>
       <div className="batch-actions">
         <button className="btn" onClick={()=>input.current?.click()}>Choose CSV file</button>
         <button className="btn" onClick={()=>download(new Blob(['\uFEFF'+CSV_TEMPLATE],{type:'text/csv;charset=utf-8'}),'figure-template.csv')}>Download CSV template</button>
@@ -35,17 +36,17 @@ export function BatchImport(){
       <details className="csv-help"><summary>Columns and supported shapes</summary>
         <p>Saved custom figures: use <b>custom:Name</b> or their exact name in shape. Import their collection first. Custom rows accept id and canvas size columns; geometry and labels come from the saved figure.</p>
         <p><b>shape</b> is required. <b>id</b> sets the output name. Blank optional cells use defaults.</p>
-        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: 3:4, 4:3, 1:1, 16:9. <b>canvas_width</b> and <b>canvas_height</b>: both required for a custom size (200–4000 pixels).</p>
+        <p><b>params</b>: key=value;key=value, or use individual parameter columns. <b>canvas_size</b>: portrait (200×250), landscape (250×200), square (200×200). <b>canvas_width</b> and <b>canvas_height</b>: both required. Portrait at most 350×360, landscape at most 360×350, square at most 360×360.</p>
         <p><b>names</b>: English vertex names separated by |; Arabic names are generated automatically. <b>rotation</b>: degrees. <b>scale</b>: percent (10–1000). <b>show_dimensions</b>: true/false. <b>case_mode</b>: upper/lower. <b>center_name</b>: circle/solid centre name.</p>
         <p>Numbers can use English or Arabic digits. Files may use comma, semicolon or tab separators. Each row starts with one shape; add other shapes and constructions during review.</p>
         <table className="csv-table"><thead><tr><th>Shape ID</th><th>Name</th><th>Parameters (defaults)</th></tr></thead><tbody>{SHAPE_DEFS.filter(d=>!d.hidden).map(d=><tr key={d.id}><td>{d.id}</td><td>{d.label}</td><td>{d.params.map(p=>`${p.key}=${p.def}`).join('; ')}</td></tr>)}</tbody></table>
       </details>
-    </section></div>}
+    </section></div>,document.body)}
   </>;
 }
 
 export function BatchPanel(){
-  const b=useBatchStore(),[format,setFormat]=useState<ExportFormat|'both'>('png'),[ratio,setRatio]=useState(1);
+  const b=useBatchStore(),[ratio,setRatio]=useState(1);
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState('');
   const controller=useRef<AbortController|null>(null);
   if(!b.rows.length)return null;
@@ -60,9 +61,8 @@ export function BatchPanel(){
       <button className="btn sm" onClick={pauseBatch}>Return to single image</button>
     </div>
     <div className="batch-actions">
-      <select aria-label="Batch export format" value={format} onChange={e=>setFormat(e.target.value as ExportFormat|'both')}><option value="png">PNG</option><option value="svg">SVG</option><option value="both">PNG + SVG</option></select>
       <select aria-label="Batch PNG scale" value={ratio} onChange={e=>setRatio(Number(e.target.value))}><option value={1}>1×</option><option value={2}>2×</option></select>
-      <button className="btn primary sm" disabled={busy} onClick={async()=>{setBusy(true);setError('');controller.current=new AbortController();try{await exportBatchZip(format,ratio,(done,total,name)=>setProgress(`${done}/${total} · ${name}`),controller.current.signal);setProgress('Batch ZIP downloaded.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>{busy?'Exporting…':'Export batch ZIP'}</button>
+      <button className="btn primary sm" disabled={busy} onClick={async()=>{setBusy(true);setError('');controller.current=new AbortController();try{await exportBatchZip(ratio,(done,total,name)=>setProgress(`${done}/${total} · ${name}`),controller.current.signal);setProgress('Batch ZIP downloaded.');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}>{busy?'Exporting…':'Export PNG, SVG, PDF, JSON'}</button>
       {busy&&<button className="btn sm" onClick={()=>controller.current?.abort()}>Cancel export</button>}
       <span className="small" role="status">{progress||'Save and Autosave include every image.'}</span>
     </div>

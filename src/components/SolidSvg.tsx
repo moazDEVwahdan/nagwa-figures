@@ -1,11 +1,12 @@
 import type React from 'react';
-import { localizeName, localizeText, unitLabel } from '../core/labels';
+import { localizeName, vertexLabelOf, localizeText, unitLabel } from '../core/labels';
 import { solidSettings, type SolidGeometry } from '../core/shapes3d';
 import { toUnits } from '../core/scene';
 import { toPx } from '../core/world';
 import type { Lang, SceneData, ShapeInstance, Vec } from '../core/types';
 import { Txt } from './FigureText';
 import { labelSize } from '../core/labelSizing';
+import { DOT_TO_STROKE } from '../core/paper';
 
 const mid = (a:Vec,b:Vec):Vec => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 const sub = (a:Vec,b:Vec):Vec => ({x:a.x-b.x,y:a.y-b.y});
@@ -68,7 +69,7 @@ export function SolidSvg({data,shape:s,geometry:g,pts,lang,interactive,locked,pl
         const r=map(radial.b),u=sub(b,a),v=sub(r,a),lu=Math.hypot(u.x,u.y),lv=Math.hypot(v.x,v.y);
         if(lu>1&&lv>1){
           const k=Math.min(st.markSize,lu*0.15,lv*0.15),p={x:a.x+u.x/lu*k,y:a.y+u.y/lu*k},q={x:p.x+v.x/lv*k,y:p.y+v.y/lv*k},t={x:a.x+v.x/lv*k,y:a.y+v.y/lv*k};
-          visible.push(<polyline key="height-right" points={pointsString([p,q,t])} {...stroke} strokeWidth={st.stroke*0.8} />);
+          visible.push(<polyline key="height-right" points={pointsString([p,q,t])} {...stroke} strokeWidth={st.stroke} />);
         }
       }
     }
@@ -76,12 +77,12 @@ export function SolidSvg({data,shape:s,geometry:g,pts,lang,interactive,locked,pl
   pts.forEach((p,i)=>{
     const incident=g.edges.filter(e=>e.a===i||e.b===i);
     if(!options.showHidden&&incident.length&&incident.every(e=>e.hidden))return;
-    if(s.showVertexDots)dots.push(<circle key={`dot${i}`} cx={p.x} cy={p.y} r={st.dotRadius} fill="#000" />);
-    if(s.showVertexLabels){const name=localizeName(s.names[i]??'',lang,s.caseMode,st);if(name)labels.push(text(`v${i}`,name,p,sub(p,center),true));}
+    if(s.showVertexDots)dots.push(<circle key={`dot${i}`} cx={p.x} cy={p.y} r={st.stroke*DOT_TO_STROKE} fill="#000" />);
+    if(s.showVertexLabels){const name=vertexLabelOf(s,i,lang,st);if(name)labels.push(text(`v${i}`,name,p,sub(p,center),true));}
   });
   if(s.center.show){
     const p=map(g.center),name=lang==='ar'&&s.center.name.toUpperCase()==='O'?'م':localizeName(s.center.name,lang,s.caseMode,st);
-    dots.push(<circle key="center" cx={p.x} cy={p.y} r={st.dotRadius} fill="#000" />);
+    dots.push(<circle key="center" cx={p.x} cy={p.y} r={st.stroke*DOT_TO_STROKE} fill="#000" />);
     labels.push(text('c',name,p,{x:-1,y:1},true));
   }
   return <g data-shape-id={s.id} data-solid={s.defId}>

@@ -4,7 +4,7 @@ Figure Studio is a drawing app for exam and slide figures. You compose a picture
 
 Work in the browser. Add triangles, polygons, circles, 3D solids, axes, and mechanics bodies (particles, blocks, rods, pulleys, grounds, inclined planes) on the same canvas. Drop constructions on top: points, segments, arcs, force arrows, hinges, walls, and sitting masses. Type figure captions with QMS math. Export PNG or SVG when the figure is ready.
 
-A printable copy of this guide is `docs/Nagwa-Figure-Studio-User-Guide.pdf`.
+The printable user guide (`docs/Nagwa-Figure-Studio-User-Guide.pdf`) is kept on the drawing machine only — it is not in this GitHub repository.
 
 ## Run locally
 
@@ -39,27 +39,9 @@ On axes, **Spacing** is the gap between ticks and **Steps** is the number on eac
 
 **Texts** on the figure use the same math as Nagwa QMS: wrap TeX in single backticks, for example `` `x^2` ``. Connected words go in `\text{...}`. Arabic alef in math is `\alef` (looped KaTeX_Main form). Write each language by hand; the app does not auto-translate captions.
 
-## Symbols and pictures
+## Export and open
 
-**Symbols** are a vector library only. Import a saved `symbols.json`; there is no image upload on symbols.
-
-**Picture stamps** are photos added as free shapes (move, rotate, scale). Open **Go to Picture stamps studio**, upload a PNG/JPEG/WebP (max 5 MB), then **Add as picture shape** and insert it on the drawing.
-
-Background removal:
-
-1. Uniform light border (exam scan on white) — fast thresholding in the browser.
-2. Mixed / photographic backgrounds — **rembg** (`isnet-general-use`).
-3. **GrabCut** only refines a rembg mask (optional checkbox). It is not used alone.
-4. Cleanup keeps the largest blob, closes small holes, and softens the edge.
-
-Line drawings on white work without the Python API. Photographs need the local clip API:
-
-```bash
-python -m pip install -r requirements-clip.txt
-npm run clip-api
-```
-
-Keep that process running. The first start downloads the isnet model once to this PC (~179 MB under `%USERPROFILE%\.rembg`); later starts skip the download. The studio shows **Local rembg API connected** when it is up. Vite proxies `/clip-api` to `http://127.0.0.1:8787` in development. Set `VITE_CLIP_API_URL` when the same API runs on a company server.
+Export writes PNG, SVG, PDF and JSON for each language. Each image is cropped to its own ink. The SVG carries the project inside it, so **Load** reopens a `.json` or an `.svg` made by this site. Any other file is rejected.
 
 ## Shift shortcuts
 

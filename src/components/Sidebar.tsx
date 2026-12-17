@@ -1,28 +1,58 @@
 import { useEffect, useState } from 'react';
+import { PlanesDialog } from './PlanesDialog';
+import { ColorSwatches } from './ColorSwatches';
 import { AxesConstructions } from './AxesInspector';
 import { CustomShapePicker } from './CustomShapesPanel';
-import { SymbolsPanel } from './SymbolsPanel';
-import { ClipsPanel } from './ClipsPanel';
 import { TextsPanel } from './TextsPanel';
 import { ANCHOR_KEYS, canHaveAnchors } from '../core/anchors';
+import { FONT_PT, STROKE_PT, ptToPx } from '../core/paper';
+import { frameSize, IMAGE_FRAMES, inferFrame, limitText, type ImageFrame } from '../core/imageFrames';
 import { geometryOf } from '../core/scene';
 import { SHAPE_DEFS } from '../core/shapes2d';
-import { useClipStore } from '../core/clips';
-import { useSymbolStore } from '../core/symbols';
+import { useLengthUi } from '../core/lengthUi';
+import { LENGTH_TIERS } from '../core/lengths';
 import { useStore } from '../core/store';
 import { GLOBAL_TOOLS, SHAPE_LINE_TOOLS, TOOLS, TOOL_BY_ID, type ToolGroup } from '../core/tools';
 import type { AnchorKey, ShapeInstance } from '../core/types';
 import { ShapeIcon } from './ShapeIcon';
 import { Tooltip } from './Tooltip';
 
-const SHAPE_FAMILIES = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids', 'Axes', 'Lines', 'Mechanics'] as const;
+const SHAPE_FAMILIES = ['Triangles', 'Quadrilaterals', 'Polygons & circle', '3D solids', 'Axes', 'Statistics', 'Lines', 'Mechanics'] as const;
 
-const ASPECTS: { label: string; w: number; h: number }[] = [
-  { label: '3:4', w: 900, h: 1200 },
-  { label: '4:3', w: 1200, h: 900 },
-  { label: '1:1', w: 1000, h: 1000 },
-  { label: '16:9', w: 1280, h: 720 },
-];
+function LengthsPanel() {
+  const ui = useLengthUi();
+  const ratio = useStore((st) => st.style.lengthRatio);
+  const setStyle = useStore((st) => st.setStyle);
+  const [custom, setCustom] = useState('');
+  const presets = [15, 30, 45];
+  const isCustom = !presets.includes(ui.snap);
+  return (
+    <>
+      <div className="group-title">Shift snap step</div>
+      <div className="chips">
+        {presets.map((n) => <button key={n} className={`chip sm ${ui.snap === n ? 'on' : ''}`} onClick={() => ui.setSnap(n)}>{n}°</button>)}
+        <button className={`chip sm ${isCustom ? 'on' : ''}`} onClick={() => ui.setSnap(Number(custom) || 10)}>Custom</button>
+        {isCustom && <input type="number" aria-label="Custom snap step in degrees" min={1} max={180} value={custom || ui.snap} onChange={(e) => { setCustom(e.target.value); ui.setSnap(Number(e.target.value)); }} style={{ width: 56 }} />}
+      </div>
+      <label className="check"><input type="checkbox" checked={ui.showLengths} onChange={(e) => ui.setShowLengths(e.target.checked)} />Show lengths and angles (editor only)</label>
+      <label className="check"><input type="checkbox" checked={ui.promptAfterFirst} onChange={(e) => ui.setPromptAfterFirst(e.target.checked)} />Ask for the length after the first point of a Line</label>
+      <div className="group-title">Ratio ranges</div>
+      <div className="small muted">The first length you type in an image picks its ratio. Drawn length = typed length ÷ ratio. Keep the lengths of one image in the same range.</div>
+      <table className="ratio-table" style={{ width: '100%', fontSize: 12, borderCollapse: 'collapse' }}>
+        <thead><tr><th align="left">Typed length</th><th align="left">Ratio (÷)</th></tr></thead>
+        <tbody>
+          {LENGTH_TIERS.map((t, i) => <tr key={t.max} style={ratio === t.ratio || (!ratio && t.ratio === 1) ? { fontWeight: 700 } : undefined}><td>{i === 0 ? `up to ${t.max}` : `${LENGTH_TIERS[i - 1].max + 1} – ${t.max}`}</td><td>{t.ratio}</td></tr>)}
+          <tr><td>above {LENGTH_TIERS[LENGTH_TIERS.length - 1].max}</td><td>÷10 per decade</td></tr>
+        </tbody>
+      </table>
+      <div className="small">{ratio && ratio !== 1 ? `This image: ratio ${ratio}.` : 'This image: ratio 1 (no length typed yet).'}</div>
+      <div className="chips">
+        <button className="chip sm" disabled={!ratio} onClick={() => setStyle({ lengthRatio: undefined })}>Reset ratio</button>
+      </div>
+      <label className="check"><input type="checkbox" checked={ui.confirmExport} onChange={(e) => ui.setConfirmExport(e.target.checked)} />Ask me to confirm lengths before export</label>
+    </>
+  );
+}
 
 function Section({ title, children, open: o = true, count, tip }: { title: string; children: React.ReactNode; open?: boolean; count?: number; tip?: string }) {
   const [open, setOpen] = useState(o);
@@ -49,10 +79,17 @@ const ANGLES = [0, 30, 45, 60, 90, 120, 135, 150, 180];
 const OPTION_TITLES: Record<string, string> = {
   'rel-point': 'Direction & distance',
   segment: 'Line style',
+  dimension: 'Dimension line',
+  'circle-through': 'Circle through points',
+  parallel: 'Line style',
+  radius: 'Line style',
+  diameter: 'Line style',
+  tangent: 'Line style',
   perp: 'Foot placement',
   altitude: 'Foot placement',
   extend: 'Extension',
   mark: 'Mark style',
+  'angle-mark': 'Angle arc',
   'free-point': 'Construction plane',
   'perp-at': 'Construction plane',
   median: 'Triangle face',
@@ -68,6 +105,9 @@ const OPTION_TITLES: Record<string, string> = {
 };
 
 /** Options of the active tool, shown right under the tool group the tool belongs to. */
+/** Tools that draw lines or shapes: they can be given a colour before drawing. */
+const DRAWING_TOOLS = new Set(['segment', 'dimension', 'circle-through', 'arc', 'force-line', 'draw-force', 'draw-arc', 'polyline', 'polyline-curve', 'perp', 'perp-at', 'altitude', 'median', 'bisector', 'parallel', 'radius', 'diameter', 'tangent', 'extend']);
+
 function ToolOptions({ group }: { group: ToolGroup }) {
   const tool = useStore((s) => s.tool);
   const o = useStore((s) => s.toolOpts);
@@ -79,6 +119,7 @@ function ToolOptions({ group }: { group: ToolGroup }) {
   return (
     <div className="tool-opts">
       <div className="tool-opts-title">{OPTION_TITLES[tool]}</div>
+      {DRAWING_TOOLS.has(tool) && <div className="field"><span>Colour</span><ColorSwatches label="Colour of what you draw" value={o.color} onPick={(hex) => set({ color: hex })} /></div>}
       {hasSolids&&['rel-point','free-point','perp-at'].includes(tool)&&
         <Tooltip tip="Directions and distances use the solid’s axes. Free points lie on this plane through its centre.">
           <label><span>3D construction plane</span><select aria-label="3D construction plane" value={o.plane} onChange={e=>set({plane:e.target.value as 'xy'|'xz'|'yz'})}><option value="xy">XY — width / height</option><option value="xz">XZ — width / depth (base)</option><option value="yz">YZ — height / depth</option></select></label>
@@ -104,17 +145,33 @@ function ToolOptions({ group }: { group: ToolGroup }) {
           <Tooltip tip="Or click the destination on the canvas. Hold Shift while moving to snap to 0° / 45° / 90° / 135° …">
             <label className="check"><input type="checkbox" checked={o.hit} onChange={(e) => set({ hit: e.target.checked })} />Stop where it meets the figure</label>
           </Tooltip>
-          <label className="check"><input type="checkbox" checked={o.connect} onChange={(e) => set({ connect: e.target.checked })} />Draw the line to it</label>
+        </>
+      )}
+      {tool === 'circle-through' && (
+        <>
+          <p className="muted small">Click the points it must pass through. Two points = the ends of a diameter. Three or more must lie on one circle. Press Enter or Finish.</p>
+          <button type="button" className="btn ghost wide" onClick={() => useStore.getState().finishOpenTool()}>Finish</button>
+        </>
+      )}
+      {tool === 'dimension' && (
+        <>
+          <Tooltip tip="Distance (in drawing units) between the side and its dimension line. 0 puts the arrows right on the side."><label className="field"><span>Distance from the side</span><input type="number" aria-label="Dimension line distance" min={0} step={0.1} value={o.dimOffset} onChange={(e) => set({ dimOffset: Math.max(0, Number(e.target.value) || 0) })} /></label></Tooltip>
+          <label><span>Side</span><select aria-label="Dimension line side" value={o.dimSide} onChange={(e) => set({ dimSide: Number(e.target.value) === -1 ? -1 : 1 })}><option value={1}>Left of the click order</option><option value={-1}>Right of the click order</option></select></label>
+          <Tooltip tip="Empty = the length of the side. Type x, a number or any text to show instead."><label className="field"><span>Text</span><input type="text" aria-label="Dimension line text" value={o.dimText} placeholder="length" onChange={(e) => set({ dimText: e.target.value })} /></label></Tooltip>
         </>
       )}
       {(tool === 'segment'||tool==='force-line'||tool==='draw-force') && (
         <>
         <label className="check"><input type="checkbox" checked={o.dashed} onChange={(e) => set({ dashed: e.target.checked })} />Dashed</label>
+        {tool==='segment'&&<Tooltip tip="Type a length to draw a line of exactly that length: set it here, then click only the first point. 0 = off. You can also click the first point, type the number and press Enter."><div className="fields"><label className="field"><span>Length</span><input type="number" aria-label="Typed length" min={0} step={0.5} value={o.length||''} placeholder="off" onChange={e=>set({length:Math.max(0,Number(e.target.value)||0)})} /></label><label className="field"><span>Angle °</span><input type="number" aria-label="Typed length angle" step={5} value={o.angle} onChange={e=>set({angle:Number(e.target.value)||0})} /></label></div></Tooltip>}
         {tool==='segment'&&<label><span>Arrow</span><select value={o.arrow} onChange={e=>set({arrow:e.target.value as typeof o.arrow})}><option value="none">No arrow</option><option value="start">At start</option><option value="end">At end</option><option value="both">Both ends</option><option value="middle">In the middle</option></select></label>}
         {(tool==='force-line'||tool==='draw-force')&&<>
           <label><span>Arrow</span><select value={o.arrow} onChange={e=>set({arrow:e.target.value as typeof o.arrow})}><option value="none">Auto</option><option value="end">At the end</option><option value="middle">In the middle</option><option value="start">At the start</option><option value="both">Both ends</option></select></label>
           <Tooltip tip="Hold Shift after the start to snap to 0° / 45° / 90° and, on a body sitting on an incline, a line parallel to the slope. Auto puts the arrowhead in the middle for a free force, or at the end when it joins two points on the same body. You can override it here or in the inspector. Thickening the line also enlarges the arrowhead.">
-            <label className="slider"><span>Force line weight <b>{o.lineWeight.toFixed(1)}×</b></span><input type="range" min={.5} max={4} step={.1} value={o.lineWeight} onChange={e=>set({lineWeight:Number(e.target.value)})}/></label>
+            <>
+              <label className="check"><input type="checkbox" checked={!!o.forceVec} onChange={e=>set({forceVec:e.target.checked})} />Vector arrow over the symbol</label>
+              <p className="muted small">Line weight is fixed at 0.797 pt.</p>
+            </>
           </Tooltip>
         </>}
         </>
@@ -137,8 +194,15 @@ function ToolOptions({ group }: { group: ToolGroup }) {
           <label className="check"><input type="checkbox" checked={o.namePoint} onChange={(e) => set({ namePoint: e.target.checked })} />Name the end point</label>
         </>
       )}
+      {tool === 'angle-mark' && (
+        <>
+          <label><span>Label</span><input value={o.angleText} maxLength={20} placeholder="θ, α, 60° …" onChange={(e) => set({ angleText: e.target.value })} /></label>
+          <label className="check"><input type="checkbox" checked={o.angleFill} onChange={(e) => set({ angleFill: e.target.checked })} />Fill the sector</label>
+          <ColorSwatches label="Angle colour" value={o.angleColor} onPick={(hex) => set({ angleColor: hex })} />
+        </>
+      )}
       {tool === 'mark' && (
-        <Tooltip tip="Without Shift the mark sits on the whole side. Hold Shift to mark only the clicked piece.">
+        <Tooltip tip="On a side, the mark sits on the whole side; Shift marks only the clicked piece. On a circle, the mark sits where you click; Shift marks the arc between the line cuts.">
           <div>
           <div className="chips">
             <button className={`chip sm ${o.markKind === 'tick' ? 'on' : ''}`} onClick={() => set({ markKind: 'tick' })}>Equal ticks</button>
@@ -182,16 +246,16 @@ const ROUND_SOLIDS = ['solid-cylinder', 'solid-cone', 'solid-sphere'];
 function toolsFor(shape: ShapeInstance): string[] {
   const def = SHAPE_DEFS.find((d) => d.id === shape.defId);
   const points = ['side-point', 'free-point', 'rel-point'];
-  const lines = ['segment', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
-  if (!def || def.kind === 'axes' || def.kind === 'symbol' || def.kind === 'caption') return [];
-  if (def.kind === 'clip') return ['side-point', 'free-point', 'segment', 'arc'];
-  const mechExtras=['force-line',...(['mech-ground'].includes(shape.defId)?['attach-wall','attach-particle','attach-block']:[]),...(['mech-rod'].includes(shape.defId)?['attach-hinge','attach-particle','attach-block']:[]),...(['mech-wedge'].includes(shape.defId)?['attach-particle','attach-block']:[])];
+  const lines = ['segment', 'dimension', 'circle-through', 'arc', 'perp', 'perp-at', 'bisector', 'parallel'];
+  if (!def || def.kind === 'axes' || def.kind === 'chart' || def.kind === 'caption') return [];
+  const mechExtras=['force-line',...(['mech-ground'].includes(shape.defId)?['attach-wall','attach-particle','attach-block']:[]),...(['mech-rod'].includes(shape.defId)?['attach-hinge','attach-particle','attach-block']:[]),...(['mech-wedge','mech-planes'].includes(shape.defId)?['attach-particle','attach-block']:[])];
   if(def.kind==='mechanics'){
     const geo=geometryOf(shape);
-    return [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
+    const list = [...points,...(geo.points.length>1?['midpoint','extend','mark']:[]),...lines,'angle-mark',...(geo.circle?['radius','diameter','tangent']:[]),...mechExtras];
+    return list.includes('mark') ? list : [...list, 'mark'];
   }
-  if (def.kind === 'circle') return [...points, 'segment','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line'];
-  const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line'];
+  if (def.kind === 'circle') return [...points, 'segment','dimension','circle-through','arc', 'perp', 'perp-at', 'radius', 'diameter', 'tangent', 'force-line', 'mark', 'angle-mark'];
+  const withSides = [...points, 'midpoint', ...lines, 'extend', 'mark', 'force-line', ...(def.kind === 'solid' ? [] : ['angle-mark'])];
   if (def.kind === 'triangle') return [...withSides, 'altitude', 'median'];
   if (def.kind === 'solid') {
     const faces = geometryOf(shape).solid?.faces ?? [];
@@ -210,22 +274,28 @@ export function Sidebar() {
   const tool = useStore((s) => s.tool);
   const setTool = useStore((s) => s.setTool);
   const selected=useStore(s=>s.shapes.find(q=>q.id===s.selectedId));
-  const symbolCount=useSymbolStore(s=>s.symbols.length);
-  const clipCount=useClipStore(s=>s.clips.length);
   const captionCount=useStore(s=>s.shapes.filter(q=>q.caption).length);
   const allowed=selected?toolsFor(selected):[];
   const allowedKey=allowed.join(',');
   const [shapeFamily,setShapeFamily]=useState<string>('Quadrilaterals');
+  const [planesOpen,setPlanesOpen]=useState(false);
   useEffect(()=>{if(tool&&!GLOBAL_TOOLS.includes(tool)&&!allowedKey.split(',').includes(tool))setTool(null);},[tool,allowedKey,setTool]);
   const [cw, setCw] = useState<string | null>(null);
   const [ch, setCh] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [pane, setPane] = useState<'setup' | 'shapes' | 'tools'>(selected ? 'tools' : 'shapes');
   useEffect(() => { if (tool) setPane('tools'); }, [tool]);
+  const byPick = IMAGE_FRAMES.find((f) => f.id === pickedId) ?? null;
+  const inferred = inferFrame(canvas.w, canvas.h);
+  const picked: ImageFrame = byPick && byPick.orient === inferred.orient ? byPick : inferred;
 
   const applySize = () => {
     const w = Math.round(Number(cw ?? canvas.w));
     const h = Math.round(Number(ch ?? canvas.h));
-    if (w >= 200 && w <= 4000 && h >= 200 && h <= 4000) setCanvas({ w, h });
+    if (!Number.isFinite(w) || !Number.isFinite(h)) { setCw(null); setCh(null); return; }
+    const prefer = h !== canvas.h && w === canvas.w ? 'h' : 'w';
+    const next = frameSize(picked, w, h, prefer);
+    if (next.w !== canvas.w || next.h !== canvas.h) setCanvas(next);
     setCw(null);
     setCh(null);
   };
@@ -233,13 +303,25 @@ export function Sidebar() {
   const lineTiles = (
     <div className="grid">
       <Tooltip tip={TOOL_BY_ID.segment.tip}>
-        <button className={`tile ${tool==='segment'?'on':''}`} onClick={()=>startLineTool('segment')}>
+        <button data-tool="segment" className={`tile ${tool==='segment'?'on':''}`} onClick={()=>startLineTool('segment')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M4 18 L20 6"/></svg>
           <span>Line</span>
         </button>
       </Tooltip>
+      <Tooltip tip={TOOL_BY_ID.dimension.tip}>
+        <button data-tool="dimension" className={`tile ${tool==='dimension'?'on':''}`} onClick={()=>startLineTool('dimension')}>
+          <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M3 12h5M16 12h5M3 12l3-2.5M3 12l3 2.5M21 12l-3-2.5M21 12l-3 2.5M3 7v10M21 7v10"/></svg>
+          <span>Dimension line</span>
+        </button>
+      </Tooltip>
+      <Tooltip tip={TOOL_BY_ID['circle-through'].tip}>
+        <button data-tool="circle-through" className={`tile ${tool==='circle-through'?'on':''}`} onClick={()=>startLineTool('circle-through')}>
+          <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><circle cx={12} cy={12} r={8}/><circle cx={12} cy={4} r={1.4} fill="currentColor"/><circle cx={19} cy={15} r={1.4} fill="currentColor"/><circle cx={5} cy={15} r={1.4} fill="currentColor"/></svg>
+          <span>Circle through points</span>
+        </button>
+      </Tooltip>
       <Tooltip tip={TOOL_BY_ID['draw-force'].tip}>
-        <button className={`tile ${tool==='draw-force'?'on':''}`} onClick={()=>startLineTool('draw-force')}>
+        <button data-tool="draw-force" className={`tile ${tool==='draw-force'?'on':''}`} onClick={()=>startLineTool('draw-force')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden>
             <path d="M3 12h13"/>
             <path d="M13 7l7 5-7 5z" fill="currentColor" stroke="none"/>
@@ -248,19 +330,19 @@ export function Sidebar() {
         </button>
       </Tooltip>
       <Tooltip tip={TOOL_BY_ID['draw-arc'].tip}>
-        <button className={`tile ${tool==='draw-arc'?'on':''}`} onClick={()=>startLineTool('draw-arc')}>
+        <button data-tool="draw-arc" className={`tile ${tool==='draw-arc'?'on':''}`} onClick={()=>startLineTool('draw-arc')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M5 18 A10 10 0 0 1 19 8"/></svg>
           <span>Circular line</span>
         </button>
       </Tooltip>
       <Tooltip tip={TOOL_BY_ID.polyline.tip}>
-        <button className={`tile ${tool==='polyline'?'on':''}`} onClick={()=>startLineTool('polyline')}>
+        <button data-tool="polyline" className={`tile ${tool==='polyline'?'on':''}`} onClick={()=>startLineTool('polyline')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M4 18 L9 8 L15 14 L20 6"/></svg>
           <span>Free poly line (straight)</span>
         </button>
       </Tooltip>
       <Tooltip tip={TOOL_BY_ID['polyline-curve'].tip}>
-        <button className={`tile ${tool==='polyline-curve'?'on':''}`} onClick={()=>startLineTool('polyline-curve')}>
+        <button data-tool="polyline-curve" className={`tile ${tool==='polyline-curve'?'on':''}`} onClick={()=>startLineTool('polyline-curve')}>
           <svg width={30} height={30} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden><path d="M4 18 C8 8, 12 16, 20 6"/></svg>
           <span>Free poly line (curved)</span>
         </button>
@@ -268,63 +350,45 @@ export function Sidebar() {
     </div>
   );
 
+  const chooseFrame = (f: ImageFrame) => { setPickedId(f.id); setCanvas({ w: f.w, h: f.h }); };
   const canvasBlock = (
     <>
-      <div className="chips">
-        {ASPECTS.map((a) => (
-          <Tooltip key={a.label} tip={`${a.w} × ${a.h} px`} side="bottom">
-            <button className={`chip ${canvas.w === a.w && canvas.h === a.h ? 'on' : ''}`} onClick={() => setCanvas({ w: a.w, h: a.h })}>
-              {a.label}
+      <div className="chips canvas-orients">
+        {IMAGE_FRAMES.map((f) => (
+          <Tooltip key={f.id} tip={`Default ${f.w} × ${f.h} px`} side="bottom">
+            <button type="button" className={`chip ${picked.id === f.id ? 'on' : ''}`} aria-pressed={picked.id === f.id} onClick={() => chooseFrame(f)}>
+              {f.label}
             </button>
           </Tooltip>
         ))}
       </div>
+      <p className="muted small canvas-limit">{limitText(picked)}</p>
       <div className="row2">
         <label>
           <span>W <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas width in pixels" value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas width in pixels" min={200} max={picked.maxW} value={cw ?? canvas.w} onChange={(e) => setCw(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
         <label>
           <span>H <small className="unit">px</small></span>
-          <input type="number" aria-label="Canvas height in pixels" value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
+          <input type="number" aria-label="Canvas height in pixels" min={200} max={picked.maxH} value={ch ?? canvas.h} onChange={(e) => setCh(e.target.value)} onBlur={applySize} onKeyDown={(e) => e.key === 'Enter' && applySize()} />
         </label>
       </div>
     </>
   );
   const styleBlock = (
     <>
-      <label className="slider">
-        <span>Line weight <b>{style.stroke.toFixed(1)}</b></span>
-        <input type="range" min={1.5} max={5} step={0.1} value={style.stroke} onChange={(e) => setStyle({ stroke: Number(e.target.value) })} />
+      <label className="slider locked">
+        <span>Line weight <b>{STROKE_PT} pt</b></span>
+        <input type="range" min={0.4} max={4} step={0.01} value={ptToPx(STROKE_PT)} disabled aria-disabled="true" />
       </label>
-      <label className="slider">
-        <span>Label size <b>{Math.round(style.fontSize/38*100)}%</b></span>
-        <input type="range" min={12} max={76} step={1} value={style.fontSize} onChange={(e) => setStyle({ fontSize: Number(e.target.value) })} />
-      </label>
-      <label className="slider">
-        <span>Figure size on canvas <b>{Math.round(style.fill * 100)}%</b></span>
-        <input type="range" min={0.4} max={0.9} step={0.01} value={style.fill} onChange={(e) => setStyle({ fill: Number(e.target.value) })} />
+      <label className="slider locked">
+        <span>Label size <b>{FONT_PT} pt</b></span>
+        <input type="range" min={8} max={32} step={0.25} value={ptToPx(FONT_PT)} disabled aria-disabled="true" />
       </label>
       <label className="check">
         <input type="checkbox" checked={style.italicLetters} onChange={(e) => setStyle({ italicLetters: e.target.checked })} />
         Italic English letters
       </label>
-      <Tooltip tip="Arabic letter used for point D. Your sample slides use ء.">
-        <label className="check">
-          <input type="checkbox" checked={style.dAsHamza} onChange={(e) => setStyle({ dAsHamza: e.target.checked })} />
-          Arabic D as ء (instead of د)
-        </label>
-      </Tooltip>
-      <label className="check">
-        <input type="checkbox" checked={style.arabicTatweel} onChange={(e) => setStyle({ arabicTatweel: e.target.checked })} />
-        Stretch ج ح خ ه (جـ حـ خـ هـ)
-      </label>
-      <Tooltip tip="Arabic letter A: hamza form أ, or the looped exam-figure alif.">
-        <div className="chips">
-          <button type="button" className={`chip sm ${style.alefForm==='hamza'?'on':''}`} onClick={()=>setStyle({ alefForm: 'hamza' })}>أ</button>
-          <button type="button" className={`chip sm ${style.alefForm==='loop'?'on':''}`} onClick={()=>setStyle({ alefForm: 'loop' })} style={{ fontFamily: 'KaTeX_Main' }}>ا</button>
-        </div>
-      </Tooltip>
     </>
   );
 
@@ -340,24 +404,24 @@ export function Sidebar() {
           <>
             <Section title="Canvas">{canvasBlock}</Section>
             <Section title="Style">{styleBlock}</Section>
+            <Section title="Lengths" tip="Editor helpers for drawing to scale. Type a length after the first point of a Line and press Enter; Shift snaps the angle. Nothing here is exported."><LengthsPanel /></Section>
           </>
         )}
 
+        {planesOpen&&<PlanesDialog onClose={()=>setPlanesOpen(false)} onCreate={p=>{addShape('mech-planes',p);setPlanesOpen(false);}}/>}
         {pane==='shapes' && (
           <>
             <Tooltip tip="Mix any categories in one drawing.">
               <div className="shape-families" aria-label="Shape families">{SHAPE_FAMILIES.map(g=><button key={g} className={`shape-family ${g===shapeFamily?'on':''}`} aria-pressed={g===shapeFamily} onClick={()=>setShapeFamily(g)}>{g}<span>{g==='Lines'?SHAPE_LINE_TOOLS.length:SHAPE_DEFS.filter(d=>d.group===g&&!d.hidden).length}</span></button>)}</div>
             </Tooltip>
-            {shapeFamily==='Lines'?lineTiles:shapeFamily==='Mechanics'?<div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
-            <Section title="Texts" count={captionCount} open={false} tip="Free notes on the figure. Arabic and English are written separately. Math in backticks like the question preview: `\frac{\text{Area}}{5}`. Looped alif is `\alef`."><TextsPanel /></Section>
-            <Section title="Symbols" count={symbolCount} open={false} tip="Library vectors only. Import a saved symbols.json, then click one to stamp it. Photos belong in Picture stamps."><SymbolsPanel /></Section>
-            <Section title="Picture stamps" count={clipCount} open={false} tip="PNG stamps with the white background removed. Create them in Picture stamps studio."><ClipsPanel /></Section>
+            {shapeFamily==='Lines'?lineTiles:shapeFamily==='Mechanics'?<div className="grid">{SHAPE_DEFS.filter(d=>d.group==='Mechanics'&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button data-shape={d.id} aria-label={d.label} className="tile" onClick={()=>d.id==='mech-planes'?setPlanesOpen(true):addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>:<div className="grid">{SHAPE_DEFS.filter(d=>d.group===shapeFamily&&!d.hidden).map(d=><Tooltip key={d.id} tip={d.tip}><button data-shape={d.id} aria-label={d.label} className="tile" onClick={()=>addShape(d.id)}><ShapeIcon defId={d.id}/><span>{d.label}</span></button></Tooltip>)}</div>}
+            <Section title="Texts" count={captionCount} open={false} tip="Free notes on the figure. Arabic and English are written separately. Math in $...$ like $\frac{\text{Area}}{5}$. Looped alif is \alef."><TextsPanel /></Section>
             {!customMode&&<Section title="Custom shapes" open={false} tip="Choose a saved figure to add an independent copy. Create and manage them in Custom shapes studio."><CustomShapePicker /></Section>}
           </>
         )}
 
         {pane==='tools' && (
-          selected&&!selected.symbol&&!selected.clip&&!selected.caption ? (
+          selected&&!selected.caption ? (
             selected.axes ? <AxesConstructions key={selected.id} s={selected}/> : <>
               {canHaveAnchors(selected)&&<AnchorPad shape={selected}/>}
               {TOOL_GROUPS.map((g) => {
@@ -369,7 +433,7 @@ export function Sidebar() {
                   <div className="grid">
                     {list.map((t) => (
                       <Tooltip key={t.id} tip={t.tip}>
-                        <button className={`tile tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)}>
+                        <button data-tool={t.id} aria-label={t.label} aria-pressed={tool === t.id} className={`tile tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)}>
                           <span>{t.label}</span>
                         </button>
                       </Tooltip>

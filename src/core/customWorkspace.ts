@@ -16,7 +16,6 @@ function showDraft(project:ProjectDocument){
 }
 export function openCustomWorkspace(){
   const s=useStore.getState();if(s.workspaceMode==='custom')return;
-  if(s.workspaceMode==='clips')useStore.setState({workspaceMode:'drawing'});
   const project=currentProject();
   const drawingBackup:DrawingBackup={scene:project.scene,settings:project.settings,past:s.past,future:s.future,selectedId:s.selectedId,repeatTool:s.repeatTool,toolOpts:structuredClone(s.toolOpts)};
   // Atomic mode/backup publication prevents batch tracking from observing draft edits.
@@ -50,6 +49,7 @@ export function saveCustomDraft(){
   if(useStore.getState().workspaceMode!=='custom')return;
   const {name,editingKey}=useCustomEditor.getState(),library=useCustomStore.getState();
   const item=validateCustom({name,project:currentProject()});
+  if(!editingKey&&library.shapes.some(s=>customNameKey(s.name)===customNameKey(item.name)))throw new Error(`"${item.name}" is already saved. Choose another name, or press Edit on it to change it.`);
   if(editingKey){
     if(!library.shapes.some(s=>customNameKey(s.name)===editingKey))throw new Error('This saved figure no longer exists. Start a new figure to add it again.');
     const remaining=library.shapes.filter(s=>customNameKey(s.name)!==editingKey);

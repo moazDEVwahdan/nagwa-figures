@@ -1,4 +1,5 @@
 import { AXES_DEFS } from './axes';
+import { CHART_DEFS } from './charts';
 import { MECHANICS_DEFS } from './shapesMechanics';
 import { SOLID_DEFS, type SolidGeometry } from './shapes3d';
 import type { SolidSettings, Vec } from './types';
@@ -13,6 +14,8 @@ export interface ParamDef {
   step?: number;
   /** If present the param is a choice: value -> label */
   options?: { value: number; label: string }[];
+  /** Hide this param in the Inspector while it does not apply (the value is still stored). */
+  show?: (p: Record<string, number>) => boolean;
 }
 
 export interface GeoStroke {
@@ -39,7 +42,7 @@ export interface Geometry {
 export interface ShapeDef {
   id: string;
   kind: ShapeKind;
-  group: 'Triangles' | 'Quadrilaterals' | 'Polygons & circle' | '3D solids' | 'Axes' | 'Symbols' | 'Mechanics' | 'Picture stamps' | 'Texts';
+  group: 'Triangles' | 'Quadrilaterals' | 'Polygons & circle' | '3D solids' | 'Axes' | 'Statistics' | 'Mechanics' | 'Texts';
   hidden?: boolean;
   label: string;
   tip: string;
@@ -304,27 +307,8 @@ export const SHAPE_DEFS: ShapeDef[] = [
 SHAPE_DEFS.push(
   ...SOLID_DEFS,
   ...AXES_DEFS,
+  ...CHART_DEFS,
   ...MECHANICS_DEFS,
-  {
-    id: 'uploaded-symbol',
-    kind: 'symbol',
-    group: 'Symbols',
-    hidden: true,
-    label: 'Uploaded symbol',
-    tip: 'A locally traced reusable symbol.',
-    params: [],
-    build: () => ({ points: [{ x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }] }),
-  },
-  {
-    id: 'uploaded-clip',
-    kind: 'clip',
-    group: 'Picture stamps',
-    hidden: true,
-    label: 'Picture stamp',
-    tip: 'A PNG with the white background removed.',
-    params: [],
-    build: () => ({ points: [{ x: -2, y: -2 }, { x: 2, y: -2 }, { x: 2, y: 2 }, { x: -2, y: 2 }] }),
-  },
   {
     id: 'free-poly',
     kind: 'polygon',
@@ -352,7 +336,7 @@ SHAPE_DEFS.push(
     group: 'Texts',
     hidden: true,
     label: 'Text',
-    tip: 'Free bilingual text. Arabic and English are written separately. Wrap math in backticks like `\\\\frac{\\\\text{Area}}{5}`.',
+    tip: 'Free bilingual text. Arabic and English are written separately. Wrap math in $...$ like $\\\\frac{\\\\text{Area}}{5}$.',
     params: [],
     build: () => ({ points: [{ x: -2, y: -1 }, { x: 2, y: -1 }, { x: 2, y: 1 }, { x: -2, y: 1 }] }),
   },

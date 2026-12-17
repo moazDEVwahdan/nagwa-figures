@@ -1,24 +1,32 @@
 import { validateAxes } from './axes';
+import { validateChart } from './charts';
 import { useStore } from './store';
 import { geometryOf } from './scene';
 import { SHAPE_DEFS } from './shapes2d';
-import type { SceneData } from './types';
+import type { ProjectSettings, SceneData } from './types';
 import { buildWorld, ownerOfDef, spatialDef, spatialRef } from './world';
+import { migrateMathDelimiters } from './qmsMath';
 
 export const AUTOSAVE_KEY = 'nagwa-figure-studio.project.v1';
 export interface ProjectDocument {
   format: 'nagwa-figure-studio'; version: 1; scene: SceneData;
-  settings: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean };
+  settings: ProjectSettings;
+}
+export function projectSettingsOf(s: { fileName: string; theme: 'light' | 'dark'; lockAll: boolean; separateLabels: boolean }): ProjectSettings {
+  return { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels };
+}
+export function documentFor(scene: SceneData, settings: ProjectSettings): ProjectDocument {
+  return { format: 'nagwa-figure-studio', version: 1, scene, settings };
 }
 export function currentProject(): ProjectDocument {
   const s = useStore.getState();
   const scene: SceneData = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale };
-  return { format: 'nagwa-figure-studio', version: 1, scene, settings: { fileName: s.fileName, theme: s.theme, lockAll: s.lockAll, separateLabels: s.separateLabels } }; 
+  return documentFor(scene, projectSettingsOf(s));
 }
 /** Main workspace stays authoritative while the custom editor owns the canvas. */
 export function drawingProject():ProjectDocument {
   const s=useStore.getState();
-    if((s.workspaceMode==='custom')&&s.drawingBackup)return {format:'nagwa-figure-studio',version:1,scene:s.drawingBackup.scene,settings:s.drawingBackup.settings};
+    if((s.workspaceMode==='custom')&&s.drawingBackup)return documentFor(s.drawingBackup.scene, projectSettingsOf(s.drawingBackup.settings));
   return currentProject();
 }
 export function projectText() { return JSON.stringify(currentProject(), null, 2); }
@@ -32,7 +40,8 @@ export function parseProjectText(text: string): ProjectDocument {
   if (p?.format !== 'nagwa-figure-studio' || p.version !== 1) fail();
   const d = p.scene, o = p.settings;
   if (!d || !o || typeof o.fileName !== 'string' || !['light', 'dark'].includes(o.theme) || typeof o.lockAll !== 'boolean' || typeof o.separateLabels !== 'boolean') fail();
-  if (!d.canvas || !finite(d.canvas.w) || !finite(d.canvas.h) || d.canvas.w < 200 || d.canvas.h < 200 || d.canvas.w > 4000 || d.canvas.h > 4000 || !finite(d.viewScale) || d.viewScale <= 0) fail();
+  delete o.unit; delete o.lengthRange; delete p.measures;
+  if (!d.canvas || !finite(d.canvas.w) || !finite(d.canvas.h) || d.canvas.w < 1 || d.canvas.h < 1 || d.canvas.w > 4000 || d.canvas.h > 4000 || !finite(d.viewScale) || d.viewScale <= 0) fail();
   if (![d.shapes, d.points, d.lines, d.marks].every(a => Array.isArray(a) && a.length <= 1000)) fail();
   const ids = new Set<string>();
   for (const a of [d.shapes, d.points, d.lines, d.marks]) for (const item of a) {
@@ -41,27 +50,21 @@ export function parseProjectText(text: string): ProjectDocument {
   }
   const ref = (r: any) => r && ((typeof r.s === 'string' && Number.isInteger(r.i) && r.i >= 0) || typeof r.c === 'string' || typeof r.p === 'string');
   for (const s of d.shapes) {
+    if (s.symbol !== undefined || s.clip !== undefined || (typeof s.defId === 'string' && s.defId.startsWith('uploaded-'))) throw new Error('This file contains symbols or picture stamps. They are no longer supported, so the file was not opened.');
     const def = SHAPE_DEFS.find(x => x.id === s.defId);
     if (!def || !s.params || !def.params.every(p => finite(s.params[p.key]) && s.params[p.key] >= p.min && s.params[p.key] <= p.max && (!p.options || p.options.some(o => o.value === s.params[p.key])))) fail();
     if (!SHAPE_DEFS.find(x => x.id === s.defId) || !s.params || !Object.values(s.params).every(finite) || !vec(s.offset) || !finite(s.rotation) || !finite(s.scale) || s.scale <= 0 || (s.scaleX !== undefined && (!finite(s.scaleX) || s.scaleX <= 0)) || (s.scaleY !== undefined && (!finite(s.scaleY) || s.scaleY <= 0)) || !Array.isArray(s.names) || !s.names.every((n: unknown) => typeof n === 'string') || !['upper','lower'].includes(s.caseMode) || !s.center || typeof s.center.name !== 'string' || typeof s.center.show !== 'boolean' || !s.nudge || !Object.values(s.nudge).every(vec) || !nudges(s.nudgeByLang, true)) fail();
+    for(const k of ['color','fillColor'])if(s[k]!==undefined&&!/^#[0-9a-fA-F]{6}$/.test(s[k]))fail();
     if(s.hideSplitRightMarks!==undefined&&typeof s.hideSplitRightMarks!=='boolean')fail();
     if(def?.kind==='axes')validateAxes(s);
     else if(s.axes!==undefined)fail();
-    if(def?.kind==='symbol'){
-      const symbol=s.symbol;
-      const validVector=(v:any)=>v&&finite(v.width)&&v.width>0&&v.width<=2048&&finite(v.height)&&v.height>0&&v.height<=2048&&Array.isArray(v.paths)&&v.paths.length>0&&v.paths.length<=2000&&v.paths.every((path:unknown)=>typeof path==='string'&&path.length>0&&path.length<=500_000&&/^[MmLlHhVvCcSsQqTtAaZz0-9eE+.,\-\s]+$/.test(path));
-      const required=symbol?.language==='both'?['ar','en']:[symbol?.language];
-      if(!symbol||typeof symbol.libraryId!=='string'||!symbol.libraryId||typeof symbol.name!=='string'||!symbol.name||!['ar','en','both'].includes(symbol.language)||!symbol.variants||!required.every((lang:string)=>validVector(symbol.variants[lang]))||Object.entries(symbol.variants).some(([lang,v])=>!['ar','en'].includes(lang)||!validVector(v)))fail();
-    } else if(s.symbol!==undefined)fail();
-    if(def?.kind==='clip'){
-      const clip=s.clip;
-      const validRaster=(v:any)=>v&&finite(v.width)&&v.width>0&&v.width<=2048&&finite(v.height)&&v.height>0&&v.height<=2048&&typeof v.dataUrl==='string'&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(v.dataUrl)&&v.dataUrl.length<=2_000_000;
-      const required=clip?.language==='both'?['ar','en']:[clip?.language];
-      if(!clip||typeof clip.libraryId!=='string'||!clip.libraryId||typeof clip.name!=='string'||!clip.name||!['ar','en','both'].includes(clip.language)||!finite(clip.threshold)||clip.threshold<0||clip.threshold>255||!clip.variants||!required.every((lang:string)=>validRaster(clip.variants[lang]))||Object.entries(clip.variants).some(([lang,v])=>!['ar','en'].includes(lang)||!validRaster(v)))fail();
-    } else if(s.clip!==undefined)fail();
+    if(def?.kind==='chart')validateChart(s.chart);
+    else if(s.chart!==undefined)fail();
     if(def?.kind==='caption'){
       const c=s.caption;
       if(!c||typeof c.ar!=='string'||typeof c.en!=='string'||c.ar.length>4000||c.en.length>4000)fail();
+      c.ar = migrateMathDelimiters(c.ar);
+      c.en = migrateMathDelimiters(c.en);
     } else if(s.caption!==undefined)fail();
     if (s.sit !== undefined && (!vec(s.sit.at) || !vec(s.sit.along))) fail();
     if (s.path !== undefined) {
@@ -82,16 +85,20 @@ export function parseProjectText(text: string): ProjectDocument {
     for (const k of ['flipX','flipY','showVertexLabels','showVertexDots','showRightMarks','locked']) if (typeof s[k] !== 'boolean') fail();
     if (!Array.isArray(s.sides) || !s.sides.every((x: any) => typeof x.text === 'string' && typeof x.unit === 'boolean') || !Array.isArray(s.angles) || !s.angles.every((x: any) => typeof x.text === 'string' && typeof x.show === 'boolean' && typeof x.arc === 'boolean')) fail();
   }
-  const defs: Record<string, string[]> = { local: ['shape','x','y'], world: ['x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circ: ['shape','angle'] };
+  const defs: Record<string, string[]> = { local: ['shape','x','y'], world: ['x','y'], ratio: ['a','b','k'], offset: ['from','angle','dist'], rayHit: ['from','angle','shape'], bisectHit: ['v','a','b','shape'], dirHit: ['from','a','b','mode','sign','shape'], foot: ['from','a','b'], perpAt: ['at','toward','dist'], cross: ['a','b','c','d'], lineCircle: ['a','b','shape','which'], circs: ['shape','other','which'], circ: ['shape','angle'] };
   for (const pt of d.points) {
     const f = pt.def;
     if (f?.plane !== undefined && !['xy','xz','yz'].includes(f.plane)) fail();
     if (f?.z !== undefined && (f.t !== 'local' || !finite(f.z))) fail();
-    if (typeof pt.name !== 'string' || typeof pt.showLabel !== 'boolean' || typeof pt.dot !== 'boolean' || !f || !defs[f.t] || !nudges(pt.nudgeByLang) || (pt.nudge !== undefined && !vec(pt.nudge))) fail();
+    if (typeof pt.name !== 'string' || (pt.nameAr !== undefined && (typeof pt.nameAr !== 'string' || pt.nameAr.length > 32)) || typeof pt.showLabel !== 'boolean' || typeof pt.dot !== 'boolean' || !f || !defs[f.t] || !nudges(pt.nudgeByLang) || (pt.nudge !== undefined && !vec(pt.nudge))) fail();
     if(pt.anchor!==undefined&&!['top-left','top','top-right','left','center','right','bottom-left','bottom','bottom-right'].includes(pt.anchor))fail();
     for (const k of defs[f.t]) {
-      if (['a','b','c','d','from','v','at','toward'].includes(k) ? !ref(f[k]) : k === 'shape' ? typeof f[k] !== 'string' : k === 'mode' ? !['par','perp'].includes(f[k]) : k === 'sign' ? ![1,-1].includes(f[k]) : k === 'which' ? ![0,1].includes(f[k]) : !finite(f[k])) fail();
+      if (['a','b','c','d','from','v','at','toward'].includes(k) ? !ref(f[k]) : k === 'shape' || k === 'other' ? typeof f[k] !== 'string' : k === 'mode' ? !['par','perp'].includes(f[k]) : k === 'sign' ? ![1,-1].includes(f[k]) : k === 'which' ? ![0,1].includes(f[k]) : !finite(f[k])) fail();
     }
+  }
+  for (const p of d.points) {
+    if (p.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(p.color)) fail();
+    if (p.circled !== undefined && typeof p.circled !== 'boolean') fail();
   }
   for (const l of d.lines) {
     if (!ref(l.a) || !ref(l.b) || typeof l.dashed !== 'boolean' || !l.label || typeof l.label.text !== 'string' || typeof l.label.unit !== 'boolean' || !nudges(l.nudgeByLang) || (l.nudge !== undefined && !vec(l.nudge))) fail();
@@ -101,10 +108,24 @@ export function parseProjectText(text: string): ProjectDocument {
     if(l.arrow!==undefined&&!['none','start','end','both','middle'].includes(l.arrow))fail();
     if(l.weight!==undefined&&(!finite(l.weight)||l.weight<.5||l.weight>4))fail();
     if(l.kind!==undefined&&l.kind!=='force')fail();
+    if(l.color!==undefined&&!/^#[0-9a-fA-F]{6}$/.test(l.color))fail();
+    if(l.heads!==undefined&&l.heads!==1&&l.heads!==2)fail();
+    if(l.caps!==undefined&&typeof l.caps!=='boolean')fail();
+    if(l.vec!==undefined&&typeof l.vec!=='boolean')fail();
+    if(l.labelPos!==undefined&&!['end','middle','start'].includes(l.labelPos))fail();
+    if(l.labelSide!==undefined&&l.labelSide!==1&&l.labelSide!==-1)fail();
+    if(l.symbol!==undefined&&!/^(none|F([1-9]|1\d|20)?|[A-Z]|c:[^|]{0,8}\|[^|]{0,8})$/.test(l.symbol))fail();
   }
   for (const m of d.marks) {
-    if (!ref(m.a) || !ref(m.b) || !['right','tick','arrow','attachment'].includes(m.kind)) fail();
-    if(m.kind==='right'&&!ref(m.at))fail();
+    if (!['right','angle','tick','arrow','attachment'].includes(m.kind)) fail();
+    const onCircle = (m.kind === 'tick' || m.kind === 'arrow') && 'circle' in m;
+    if (onCircle) {
+      if (typeof m.circle !== 'string' || !d.shapes.some((s: { id: string }) => s.id === m.circle) || !finite(m.angle) || !Number.isInteger(m.n) || m.n < 1 || m.n > 10) fail();
+      continue;
+    }
+    if (!ref(m.a) || !ref(m.b)) fail();
+    if((m.kind==='right'||m.kind==='angle')&&!ref(m.at))fail();
+    if(m.kind==='angle'&&(typeof m.text!=='string'||m.text.length>20||(m.color!==undefined&&!/^#[0-9a-fA-F]{6}$/.test(m.color))||(m.fill!==undefined&&typeof m.fill!=='boolean')||(m.size!==undefined&&(!finite(m.size)||m.size<0.4||m.size>6))))fail();
     if((m.kind==='tick'||m.kind==='arrow')&&(!Number.isInteger(m.n)||m.n<1||m.n>10))fail();
     if(m.kind==='attachment'&&(!ref(m.at)||!['wall','hinge','particle','block'].includes(m.item)||![1,-1].includes(m.side)||(m.size!==undefined&&(!finite(m.size)||m.size<0.4||m.size>20))))fail();
   }
@@ -113,6 +134,7 @@ export function parseProjectText(text: string): ProjectDocument {
   for (const k of ['dAsHamza','italicLetters']) if (typeof d.style[k] !== 'boolean') fail();
   if (d.style.arabicTatweel !== undefined && typeof d.style.arabicTatweel !== 'boolean') fail();
   if (d.style.alefForm !== undefined && d.style.alefForm !== 'hamza' && d.style.alefForm !== 'loop') fail();
+  if (d.style.latinInArabic !== undefined && typeof d.style.latinInArabic !== 'boolean') fail();
   if (d.style.arabicTatweel === undefined) d.style.arabicTatweel = false;
   if (d.style.alefForm === undefined) d.style.alefForm = 'hamza';
   // Resolve every reference before touching the current project (also rejects cycles).
@@ -129,13 +151,41 @@ export function parseProjectText(text: string): ProjectDocument {
       if ((a || b) && (!a || !b || a.owner !== b.owner)) fail();
     }
     for (const mark of d.marks) {
-      const refs = mark.kind === 'right'||mark.kind==='attachment' ? [mark.at, mark.a, mark.b] : [mark.a, mark.b];
+      if ((mark.kind === 'tick' || mark.kind === 'arrow') && 'circle' in mark) continue;
+      const refs = mark.kind === 'right'||mark.kind==='angle'||mark.kind==='attachment' ? [mark.at, mark.a, mark.b] : [mark.a, mark.b];
       const spatial = refs.map(r => spatialRef(d, r));
       if (spatial.some(Boolean) && (spatial.some(p => !p) || new Set(spatial.map(p => p?.owner)).size !== 1)) fail();
     }
-    for (const item of [...d.lines, ...d.marks]) if (!w.ref(item.a) || !w.ref(item.b) || ((item.kind === 'right'||item.kind==='attachment') && !w.ref(item.at))) fail();
+    for (const line of d.lines) if (!w.ref(line.a) || !w.ref(line.b)) fail();
+    for (const mark of d.marks) {
+      if ((mark.kind === 'tick' || mark.kind === 'arrow') && 'circle' in mark) continue;
+      if (!w.ref(mark.a) || !w.ref(mark.b) || ((mark.kind === 'right' || mark.kind === 'angle' || mark.kind === 'attachment') && !w.ref(mark.at))) fail();
+    }
   } catch { fail(); }
-  return { format: 'nagwa-figure-studio', version: 1, scene: d, settings: o }; 
+  return { format: 'nagwa-figure-studio', version: 1, scene: d, settings: o };
 }
 
 export function loadProjectText(text: string) { const p = parseProjectText(text); useStore.getState().loadProject(p.scene, p.settings); }
+
+const SVG_TAG = /<svg\b[^>]*>/;
+const SVG_META = /<metadata id="nagwa-figure-studio">([A-Za-z0-9+/=]+)<\/metadata>/;
+const toB64 = (s: string) => { const b = new TextEncoder().encode(s); let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(bin); };
+const fromB64 = (s: string) => { const bin = atob(s), b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return new TextDecoder().decode(b); };
+/** Stores the whole project inside the SVG, so the site can reopen its own images. */
+export function embedProjectInSvg(svg: string, doc: ProjectDocument): string {
+  if (!SVG_TAG.test(svg)) throw new Error('Not an SVG image.');
+  return svg.replace(SVG_TAG, (m) => `${m}<metadata id="nagwa-figure-studio">${toB64(JSON.stringify(doc))}</metadata>`);
+}
+/** Returns the project text of an SVG made by this site; rejects every other SVG. */
+export function projectTextFromSvg(svg: string): string {
+  const m = SVG_META.exec(svg);
+  if (!m) throw new Error('This SVG was not made by Figure Studio, so it cannot be opened.');
+  try { return fromB64(m[1]); } catch { throw new Error('This SVG was not made by Figure Studio, so it cannot be opened.'); }
+}
+/** Accepts only a Figure Studio .json or a Figure Studio .svg. Everything else is rejected. */
+export function workspaceTextFromFile(name: string, text: string): string {
+  const n = name.toLowerCase();
+  if (n.endsWith('.svg')) return projectTextFromSvg(text);
+  if (n.endsWith('.json')) return text;
+  throw new Error('Only Figure Studio .json or .svg files can be opened.');
+}
