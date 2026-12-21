@@ -2,8 +2,8 @@ import { useStore } from './store';
 import { lengthWarnings, measureScene, ratioOf } from './lengths';
 import { DEF_BY_ID, SHAPE_DEFS, defaultParams, type ShapeDef } from './shapes2d';
 import { TOOLS, TOOL_BY_ID, DEFAULT_OPTS, type ToolOpts } from './tools';
-import { geometryOf } from './scene';
-import { fitScene } from './world';
+import { geometryOf, newShape } from './scene';
+import { fitScene, buildWorld } from './world';
 import { buildSvg, figureFiles, svgToPng } from './exportImage';
 import { cropScene } from './crop';
 import { loadProjectText, projectText } from './project';
@@ -79,9 +79,11 @@ export interface BuildSpec {
   /** Shapes from the catalogue (see describe()). Referenced by index in `lines`/`angles`/`rights`. */
   shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
   /** Free named points in scene units (y up). */
-  /** A point is EITHER fixed (x,y), OR on a segment (ratio: a + k(b-a); k 0..1 is on it, outside is on the extension), OR the foot of the perpendicular from `from` on line a-b (foot). ratio/foot points follow the shapes they refer to. */
-  points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
+  /** A point is EITHER fixed (x,y), OR polar (from + dist at angle degrees CCW from +x; use it for a point ON a circle: from = the centre, dist = the radius), OR on a segment (ratio: a + k(b-a); k 0..1 is on it, outside is on the extension), OR the foot of the perpendicular from `from` on line a-b (foot). ratio/foot points follow the shapes they refer to. */
+  points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; polar?: { from: PointRef; angle: number; dist: number }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
   /** a/b: a spec point id, or `{shape: index, vertex: i}`. */
+  /** Circles through existing points: `through` with 2 points = they are the ends of a diameter, 3+ = the circle through them; or `center` + `through` one point. Built at the points' current positions (a circle is its own shape). */
+  circles?: ({ through: PointRef[]; center?: undefined } | { center: PointRef; through: [PointRef] })[];
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: ConLine['arrow']; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
   /** [vertex, pointOnArm1, pointOnArm2] — the vertex is FIRST. */
@@ -118,6 +120,7 @@ async function build(spec: BuildSpec) {
   };
   const defOfPoint = (p: NonNullable<BuildSpec['points']>[number]): PointDef => {
     if (p.ratio) return { t: 'ratio', a: ref(p.ratio.a), b: ref(p.ratio.b), k: Number(p.ratio.k) };
+    if (p.polar) return { t: 'offset', from: ref(p.polar.from), angle: Number(p.polar.angle), dist: Number(p.polar.dist) };
     if (p.foot) return { t: 'foot', from: ref(p.foot.from), a: ref(p.foot.a), b: ref(p.foot.b) };
     if (typeof p.x !== 'number' || typeof p.y !== 'number') fail(`point "${p.id}" needs x and y, or ratio, or foot.`);
     return { t: 'world', x: p.x as number, y: p.y as number };
@@ -129,6 +132,31 @@ async function build(spec: BuildSpec) {
     ...(spec.rights ?? []).map((r, i) => ({ id: 'r' + i, kind: 'right', at: ref(r[0]), a: ref(r[1]), b: ref(r[2]) })),
   ] as unknown as ConMark[];
   useStore.setState({ points: [...g().points, ...points], lines: [...g().lines, ...lines], marks: [...g().marks, ...marks], selectedId: null });
+  if (spec.circles?.length) {
+    const w = buildWorld(scene());
+    const pos = (r: PointRef) => w.ref(ref(r)) ?? fail('a circle refers to a point that cannot be placed.');
+    const made2 = spec.circles.map((c, i) => {
+      let cen: { x: number; y: number }, r: number;
+      if (c.center !== undefined) {
+        cen = pos(c.center); const q = pos(c.through[0]); r = Math.hypot(q.x - cen.x, q.y - cen.y);
+      } else {
+        const P = c.through.map(pos);
+        if (P.length < 2) fail(`circles[${i}] needs at least two points in "through".`);
+        if (P.length === 2) { cen = { x: (P[0].x + P[1].x) / 2, y: (P[0].y + P[1].y) / 2 }; r = Math.hypot(P[0].x - P[1].x, P[0].y - P[1].y) / 2; }
+        else {
+          const [A, B, C] = P, D = 2 * (A.x * (B.y - C.y) + B.x * (C.y - A.y) + C.x * (A.y - B.y));
+          if (Math.abs(D) < 1e-6) fail(`circles[${i}]: the first three points lie on one line, no circle passes through them.`);
+          const a2 = A.x * A.x + A.y * A.y, b2 = B.x * B.x + B.y * B.y, c2 = C.x * C.x + C.y * C.y;
+          cen = { x: (a2 * (B.y - C.y) + b2 * (C.y - A.y) + c2 * (A.y - B.y)) / D, y: (a2 * (C.x - B.x) + b2 * (A.x - C.x) + c2 * (B.x - A.x)) / D };
+          r = Math.hypot(A.x - cen.x, A.y - cen.y);
+          for (const q of P) if (Math.abs(Math.hypot(q.x - cen.x, q.y - cen.y) - r) > 1e-4 * Math.max(1, r)) fail(`circles[${i}]: these points do not lie on one circle.`);
+        }
+      }
+      if (!(r >= 0.5 && r <= 100)) fail(`circles[${i}]: radius ${Math.round(r * 100) / 100} is outside 0.5..100.`);
+      return { ...newShape('circle', { r }), offset: cen };
+    });
+    useStore.setState({ shapes: [...g().shapes, ...made2] });
+  }
   const s = scene();
   useStore.setState(fitScene(s));
   await sleep(50); g().fit(); await frame(); g().select(null);

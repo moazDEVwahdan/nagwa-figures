@@ -23,7 +23,7 @@ The page's CSP blocks `eval`/`new Function`; call `window.nagwa` functions direc
 |---|---|
 | `describe()` | Catalogue of shapes/tools with ranges, steps, options. Read this first. |
 | `state()` | What is on the canvas: shape ids, vertex names, points, lines, marks. |
-| `build(spec)` | Clears, builds shapes/points/lines/angles/right-angles from JSON, fits. A point is `{x,y}`, or `{ratio:{a,b,k}}` (on a segment), or `{foot:{from,a,b}}` (foot of a perpendicular); ratio/foot points follow their shapes. `rights`/`angles` triples are `[vertex, armPoint1, armPoint2]` (vertex first). |
+| `build(spec)` | Clears, builds shapes/points/lines/angles/right-angles from JSON, fits. A point is `{x,y}`, or `{ratio:{a,b,k}}` (on a segment), or `{foot:{from,a,b}}` (foot of a perpendicular); `{polar:{from,angle,dist}}` (point at a distance/direction from another, e.g. on a circle). ratio/foot/polar points follow what they refer to. `circles:[{through:[..]}|{center,through:[pt]}]` adds a circle through/around existing points (placed at their current positions). `rights`/`angles` triples are `[vertex, armPoint1, armPoint2]` (vertex first). |
 | `addShape(def, params?)` / `setParams(id, params)` | Add or edit one shape; params are validated against their ranges. |
 | `runTool(toolId, picks, opts?)` | Runs a construction tool like the buttons do. Picks: `{shape, vertex}`, `{shape, side, k?}`, `{point}`, `{x, y}`. |
 | `check()` | Lists clipped or invalid items. Repeat until `ok`. |
