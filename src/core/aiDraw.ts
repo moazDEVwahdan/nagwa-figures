@@ -1,0 +1,89 @@
+/** "Draw with AI": the user's own Claude (through a local bridge + the Claude CLI) turns an alt text into a BuildSpec. */
+export const BRIDGE_URL = 'http://127.0.0.1:8787';
+
+export interface BridgeHealth { ok: boolean; bridge?: string; claude?: { found: boolean; version?: string; loggedIn: boolean; email?: string } }
+export type AiLog = (line: string) => void;
+
+const nagwa = () => (window as any).nagwa as Record<string, (...a: any[]) => any>;
+const call = async (path: string, init?: RequestInit, ms = 200000) => {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    // targetAddressSpace asks Chrome to show its one-time "access local network" prompt when needed.
+    const r = await fetch(BRIDGE_URL + path, { ...init, signal: ctl.signal, targetAddressSpace: 'loopback' } as any);
+    return await r.json();
+  } finally { clearTimeout(t); }
+};
+
+export async function bridgeHealth(): Promise<BridgeHealth | null> {
+  try { return await call('/health', undefined, 4000); } catch { return null; }
+}
+
+const SPEC_TYPE = `type PointRef = string | { shape: number; vertex: number };   // string = id of a spec point; shape = index in "shapes"
+interface BuildSpec {
+  canvas?: { w: number; h: number };
+  shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
+  points?: { id: string; x: number; y: number; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
+  lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: string; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
+  angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
+  rights?: [PointRef, PointRef, PointRef][];
+}`;
+
+function systemPrompt(): string {
+  const d = nagwa().describe();
+  const shapes = (d.shapes as any[]).map((s) => `${s.id} [${s.group}] ${s.label}: ${s.tip} params: ${(s.params as any[]).map((p) => `${p.key}(${p.label}, def ${p.def}, ${p.min}..${p.max})`).join(', ')}`).join('\n');
+  return `You are the drawing engine of Figure Studio, a tool that draws Arabic/English maths and physics figures for exam questions.
+The user gives a short description (an "alt text") of one figure. Reply with ONE JSON object that matches this TypeScript type, and nothing else (no prose, no code fence).
+
+${SPEC_TYPE}
+
+Rules:
+- Prefer a catalogue shape (shapes[].def) over building from points and lines. Use its params for sizes; vertices are named automatically (A, B, C ...), and vertex i of a shape is the i-th vertex in that order (0-based).
+- Use "points" and "lines" only for things the catalogue lacks, or to add construction lines (altitude, median, extra segments) between existing vertices.
+- Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
+- Mark right angles with "rights" and equal angles/arcs with "angles" only when the description says so.
+- Do not invent numbers that the description does not give. Use "text" on lines/angles only for values the description states.
+- If the description cannot be drawn with this spec, return {"error":"short reason"}.
+
+Catalogue (id [group] label: tip params):
+${shapes}
+
+Rules of the project: ${(d.rules as string[]).join(' ')}`;
+}
+
+function extractJson(text: string): any {
+  const t = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try { return JSON.parse(t); } catch { /* look for the outermost braces */ }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('The answer had no JSON in it.');
+}
+
+/** Parsers-first hook: later this will return a spec for descriptions the built-in parsers recognise. */
+export function tryParsers(_text: string): object | null { return null; }
+
+export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promise<{ spec: object; source: 'parser' | 'ai' }> {
+  const fromParser = tryParsers(altText);
+  if (fromParser) { await nagwa().build(fromParser); return { spec: fromParser, source: 'parser' }; }
+  const system = systemPrompt();
+  let prompt = `Description:\n${altText.trim()}`;
+  let lastErr = '';
+  for (let i = 1; i <= tries; i++) {
+    log(i === 1 ? 'Asking Claude…' : `Asking Claude again (try ${i}/${tries})…`);
+    const r = await call('/ask', { method: 'POST', headers: { 'content-type': 'application/json', 'x-figure-studio': '1' }, body: JSON.stringify({ prompt, system }) });
+    if (!r.ok) throw Object.assign(new Error(r.error || 'The bridge returned an error.'), { code: r.code });
+    let spec: any;
+    try { spec = extractJson(r.text); } catch (e: any) { lastErr = e.message; prompt = `${prompt}\n\nYour last answer was not valid JSON (${lastErr}). Reply with the JSON object only.`; continue; }
+    if (spec.error) throw new Error('Claude says it cannot draw this: ' + spec.error);
+    log(`Got a spec (${r.ms ? Math.round(r.ms / 1000) + ' s' : 'ok'}). Drawing…`);
+    try {
+      await nagwa().build(spec);
+      const c = await nagwa().check();
+      if (c.ok) return { spec, source: 'ai' };
+      lastErr = 'check() reported: ' + JSON.stringify(c.issues).slice(0, 600);
+    } catch (e: any) { lastErr = String(e.message || e); }
+    log('Fixing: ' + lastErr.slice(0, 160));
+    prompt = `Description:\n${altText.trim()}\n\nYour previous spec was:\n${JSON.stringify(spec)}\n\nIt failed: ${lastErr}\nReturn a corrected JSON object only.`;
+  }
+  throw new Error('Could not get a valid drawing after ' + tries + ' tries. Last problem: ' + lastErr);
+}

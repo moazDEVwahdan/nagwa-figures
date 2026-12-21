@@ -17,6 +17,7 @@ import { BatchGallery } from './components/BatchGallery';
 import { restoreCustom } from './core/customStore';
 import { openCustomWorkspace, closeCustomWorkspace, installCustomDraftAutosave } from './core/customWorkspace';
 import { CustomEditorBar, CustomShapesPanel } from './components/CustomShapesPanel';
+import { AiDrawDialog } from './components/AiDrawDialog';
 import { TextComposer } from './components/TextsPanel';
 
 function ProjectMenu() {
@@ -182,6 +183,7 @@ function ToolBar() {
 }
 
 export default function App() {
+  const [aiOpen, setAiOpen] = useState(false);
   const theme = useStore((s) => s.theme);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
@@ -262,11 +264,13 @@ export default function App() {
           </div>
         </div>
         <div className="top-right">
+          {!customMode&&<button className="btn" onClick={()=>setAiOpen(true)}>Draw with AI</button>}
           {!customMode&&<BatchImport />}
           <div className="project-menu-actions" hidden={customMode}><ProjectMenu /></div>
           {!customMode&&<ExportMenu />}
         </div>
       </header>
+      {aiOpen&&<AiDrawDialog onClose={()=>setAiOpen(false)} />}
       <main className="workspace">
         <Sidebar />
         <section className="stage" onPointerDown={(e) => {
