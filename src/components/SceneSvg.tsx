@@ -1,5 +1,5 @@
 import { labelSize } from '../core/labelSizing';
-import { ARROW_TO_STROKE, DOT_TO_STROKE, HEAD_LEN, HEAD_BODY, MARK_TO_STROKE, angleArcFor, barbedHead } from '../core/paper';
+import { ARROW_TO_STROKE, DOT_TO_STROKE, HEAD_LEN, HEAD_BODY, MARK_TO_STROKE, TEXT_RATIO, TICK_LEN_PT, TICK_STEP_PT, PARALLEL_STROKE_PT, PARALLEL_STEP_PT, parallelArrowPath, ptToPx, angleArcFor, angleArcPath, barbedHead } from '../core/paper';
 import { projector, solidSettings } from '../core/shapes3d';
 import { circularPoint, add3, sub3, mul3, unit3 } from '../core/spatial';
 import type React from 'react';
@@ -298,14 +298,11 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
         const bis = norm(add(u1, u2));
         const arcSpec = angleArcFor(angles[i], st.stroke), r = arcSpec.r;
         if (al.arc && !rightMarkVisible) {
-          const a = add(v, u1, r);
-          const b = add(v, u2, r);
-          const cross = u1.x * u2.y - u1.y * u2.x;
-          drawn.push(<path key={`arc${s.id}${i}`} d={`M${a.x} ${a.y} A${r} ${r} 0 0 ${cross > 0 ? 1 : 0} ${b.x} ${b.y}`} fill="none" stroke="#000" strokeWidth={arcSpec.width} />);
+          drawn.push(<path key={`arc${s.id}${i}`} d={angleArcPath(v, u1, u2, arcSpec).d} fill="none" stroke="#000" strokeWidth={arcSpec.width} />);
         }
         const text = localizeText(withDegree(al.text) || `${formatNumber(angles[i])}°`, lang, st);
-        const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, r + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
+        const ext = Math.abs(bis.x) * estW(text, size * TEXT_RATIO) * 0.5 + Math.abs(bis.y) * size * TEXT_RATIO * 0.5;
+        texts.push(<Txt key={`al${s.id}${i}`} pos={nzS(s, `a${i}`, add(v, bis, r + ext + 8 * ui))} text={text} lang={lang} size={size * TEXT_RATIO} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`a${i}`} />);
       }
 
       if (s.showVertexDots) dots.push(<circle key={`dot${s.id}${i}`} cx={v.x} cy={v.y} r={dotR} fill="#000" />);
@@ -325,8 +322,8 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
         if (nrm.x * (mid.x - centroid.x) + nrm.y * (mid.y - centroid.y) < 0) nrm = { x: -nrm.x, y: -nrm.y };
         const raw = localizeText(sl.text.trim(), lang, st);
         const text = sl.unit ? `${raw} ${unitLabel(lang)}` : raw;
-        const ext = Math.abs(nrm.x) * estW(text, size * 0.9) * 0.5 + Math.abs(nrm.y) * size * 0.45;
-        texts.push(<Txt key={`sl${s.id}${i}`} pos={nzS(s, `s${i}`, add(mid, nrm, ext + size/38*14))} text={text} lang={lang} size={size * 0.9} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`s${i}`} />);
+        const ext = Math.abs(nrm.x) * estW(text, size * TEXT_RATIO) * 0.5 + Math.abs(nrm.y) * size * TEXT_RATIO * 0.5;
+        texts.push(<Txt key={`sl${s.id}${i}`} pos={nzS(s, `s${i}`, add(mid, nrm, ext + size/38*14))} text={text} lang={lang} size={size * TEXT_RATIO} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey={`s${i}`} />);
       }
     }
     if (s.defId === 'mech-wedge' && pl.geo.points.length >= 2 && s.angles[0]?.show) {
@@ -339,14 +336,12 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const trueDeg = Math.abs((Math.atan2(upper.y - lower.y, upper.x - lower.x) * 180) / Math.PI);
       const arcSpec = angleArcFor(trueDeg, st.stroke), r = arcSpec.r;
       if (al.arc) {
-        const a = add(v, u1, r), bpt = add(v, u2, r);
-        const cross = u1.x * u2.y - u1.y * u2.x;
-        drawn.push(<path key={`warc${s.id}`} d={`M${a.x} ${a.y} A${r} ${r} 0 0 ${cross > 0 ? 1 : 0} ${bpt.x} ${bpt.y}`} fill="none" stroke="#000" strokeWidth={arcSpec.width} />);
+        drawn.push(<path key={`warc${s.id}`} d={angleArcPath(v, u1, u2, arcSpec).d} fill="none" stroke="#000" strokeWidth={arcSpec.width} />);
       }
       const text = localizeText(withDegree(al.text) || `${formatNumber(trueDeg)}°`, lang, st);
       const bis = norm(add(u1, u2));
-      const ext = Math.abs(bis.x) * estW(text, size * 0.8) * 0.5 + Math.abs(bis.y) * size * 0.4;
-      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, r + ext + 8 * ui))} text={text} lang={lang} size={size * 0.8} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
+      const ext = Math.abs(bis.x) * estW(text, size * TEXT_RATIO) * 0.5 + Math.abs(bis.y) * size * TEXT_RATIO * 0.5;
+      texts.push(<Txt key={`wal${s.id}`} pos={nzS(s, 'a0', add(v, bis, r + ext + 8 * ui))} text={text} lang={lang} size={size * TEXT_RATIO} interactive={interactive} locked={lk} owner={s.id} shapeId={s.id} labelKey="a0" />);
     }
   }
 
@@ -363,7 +358,7 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       drawn.push(<path key={`cl${l.id}`} d={catmull(splinePts(l,a,b))} fill="none" {...lineStroke} strokeDasharray={dash} strokeLinejoin="round"/>);
     }else if(l.dim&&l.label.text.trim()){
       /* Dimension line: the number sits in a gap in the middle, the arrows point at the ends. */
-      const dtext0=localizeText(l.label.text.trim(),lang,st),dtext=l.label.unit?`${dtext0} ${unitLabel(lang)}`:dtext0,dfs=sizeFor(ownerOfRef(data,l.a))*0.9,len=Math.hypot(b.x-a.x,b.y-a.y);
+      const dtext0=localizeText(l.label.text.trim(),lang,st),dtext=l.label.unit?`${dtext0} ${unitLabel(lang)}`:dtext0,dfs=sizeFor(ownerOfRef(data,l.a))*TEXT_RATIO,len=Math.hypot(b.x-a.x,b.y-a.y);
       const half=Math.min(len/2-st.stroke*ARROW_TO_STROKE*0.5,estW(dtext,dfs)/2+dfs*0.3),mid={x:(a.x+b.x)/2,y:(a.y+b.y)/2};
       const g1=add(mid,e,-Math.max(0,half)),g2=add(mid,e,Math.max(0,half));
       const dl=st.stroke*ARROW_TO_STROKE*HEAD_LEN*HEAD_BODY,ea=add(a,e,dl),eb=add(b,e,-dl);
@@ -406,7 +401,7 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const raw = localizeText(l.label.text.trim(), lang, st);
       const text = l.label.unit ? `${raw} ${unitLabel(lang)}` : raw;
       const own = ownerOfRef(data, l.a);
-      const fs = sizeFor(own) * 0.9;
+      const fs = sizeFor(own) * TEXT_RATIO;
       const labelEl = (
         <Txt key={`ct${l.id}`} color={ink} pos={nzV(l.nudgeByLang?.[lang] ?? l.nudge, l.dim ? mid : placeLabel(mid, nrm, estW(text, fs), fs * 0.8, { segs: obs.segs.filter(([p, q]) => !(p === a && q === b)), circles: obs.circles }, taken))}
           text={text} lang={lang} size={fs} interactive={interactive} locked={lockedFor(own)} owner={own} con={`line:${l.id}`} />
@@ -452,12 +447,11 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const markDeg = (Math.acos(Math.max(-1, Math.min(1, u1.x * u2.x + u1.y * u2.y))) * 180) / Math.PI;
       const arcSpec = angleArcFor(markDeg, st.stroke), r = arcSpec.r * (m.size ?? 1), ink = m.color ?? '#000';
       const markText = withDegree(m.text);
-      const a = add(at, u1, r), b = add(at, u2, r), cross = u1.x * u2.y - u1.y * u2.x;
-      const arc = `A${r} ${r} 0 0 ${cross > 0 ? 1 : 0} ${b.x} ${b.y}`;
+      const piece = angleArcPath(at, u1, u2, arcSpec, m.size ?? 1), a = piece.a, arc = piece.arc;
       if (m.fill) drawn.push(<path key={`mkf${m.id}`} d={`M${at.x} ${at.y} L${a.x} ${a.y} ${arc} Z`} fill={ink} fillOpacity={0.4} stroke="none" />);
-      drawn.push(<path key={`mk${m.id}`} d={`M${a.x} ${a.y} ${arc}`} fill="none" stroke={ink} strokeWidth={arcSpec.width} />);
+      drawn.push(<path key={`mk${m.id}`} d={piece.d} fill="none" stroke={ink} strokeWidth={arcSpec.width} />);
       if (m.text.trim()) {
-        const bis = norm(add(u1, u2)), fs = data.style.fontSize * 0.9;
+        const bis = norm(add(u1, u2)), fs = data.style.fontSize * TEXT_RATIO;
         const dir = Math.hypot(bis.x, bis.y) < 1e-6 ? { x: -u1.y, y: u1.x } : bis;
         const ext = Math.abs(dir.x) * estW(markText, fs) * 0.5 + Math.abs(dir.y) * fs * 0.4;
         texts.push(<Txt key={`mt${m.id}`} color={ink} pos={add(at, dir, r + ext + 5 * ui)} text={markText} lang="en" size={fs} interactive={false} locked />);
@@ -494,17 +488,15 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const across = { x: -tangent.y, y: tangent.x };
       if (m.kind === 'tick') {
         for (let i = 0; i < m.n; i++) {
-          const c = add(at, tangent, (i - (m.n - 1) / 2) * 8 * ui);
-          const p1 = add(c, across, -9 * ui);
-          const p2 = add(c, across, 9 * ui);
+          const c = add(at, tangent, (i - (m.n - 1) / 2) * ptToPx(TICK_STEP_PT));
+          const p1 = add(c, across, -ptToPx(TICK_LEN_PT) / 2);
+          const p2 = add(c, across, ptToPx(TICK_LEN_PT) / 2);
           drawn.push(<line key={`tk${m.id}${i}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" />);
         }
       } else {
         for (let i = 0; i < m.n; i++) {
-          const tip = add(at, tangent, ((i - (m.n - 1) / 2) * 11 + 5) * ui);
-          const p1 = add(add(tip, tangent, -9 * ui), across, 7 * ui);
-          const p2 = add(add(tip, tangent, -9 * ui), across, -7 * ui);
-          drawn.push(<path key={`ar${m.id}${i}`} d={`M${p1.x} ${p1.y} L${tip.x} ${tip.y} L${p2.x} ${p2.y}`} fill="none" stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" strokeLinejoin="round" />);
+          const c = add(at, tangent, (i - (m.n - 1) / 2) * ptToPx(PARALLEL_STEP_PT));
+          drawn.push(<path key={`ar${m.id}${i}`} d={parallelArrowPath(c, tangent)} fill="none" stroke="#000" strokeWidth={ptToPx(PARALLEL_STROKE_PT)} strokeLinecap="round" strokeLinejoin="round" />);
         }
       }
     } else {
@@ -516,20 +508,17 @@ export function SceneSvg({ axesTool, data: rawData, lang, interactive = false, s
       const nrm = { x: -e.y, y: e.x };
       if (m.kind === 'tick') {
         for (let i = 0; i < m.n; i++) {
-          const c = add(mid, e, (i - (m.n - 1) / 2) * 8 * ui);
-          const p1 = add(c, nrm, -9 * ui);
-          const p2 = add(c, nrm, 9 * ui);
+          const c = add(mid, e, (i - (m.n - 1) / 2) * ptToPx(TICK_STEP_PT));
+          const p1 = add(c, nrm, -ptToPx(TICK_LEN_PT) / 2);
+          const p2 = add(c, nrm, ptToPx(TICK_LEN_PT) / 2);
           drawn.push(<line key={`tk${m.id}${i}`} x1={p1.x} y1={p1.y} x2={p2.x} y2={p2.y} stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" />);
         }
       } else {
         // all parallel arrows point the same way (right, or up for vertical lines)
         if (e.x < -1e-6 || (Math.abs(e.x) < 1e-6 && e.y > 0)) e = { x: -e.x, y: -e.y };
-        const nn = { x: -e.y, y: e.x };
         for (let i = 0; i < m.n; i++) {
-          const tip = add(mid, e, ((i - (m.n - 1) / 2) * 11 + 5) * ui);
-          const p1 = add(add(tip, e, -9 * ui), nn, 7 * ui);
-          const p2 = add(add(tip, e, -9 * ui), nn, -7 * ui);
-          drawn.push(<path key={`ar${m.id}${i}`} d={`M${p1.x} ${p1.y} L${tip.x} ${tip.y} L${p2.x} ${p2.y}`} fill="none" stroke="#000" strokeWidth={st.stroke} strokeLinecap="round" strokeLinejoin="round" />);
+          const c = add(mid, e, (i - (m.n - 1) / 2) * ptToPx(PARALLEL_STEP_PT));
+          drawn.push(<path key={`ar${m.id}${i}`} d={parallelArrowPath(c, e)} fill="none" stroke="#000" strokeWidth={ptToPx(PARALLEL_STROKE_PT)} strokeLinecap="round" strokeLinejoin="round" />);
         }
       }
     }

@@ -14,7 +14,7 @@ import { placeLabel, placeOutward, type Box, type Obstacles } from './labelPlace
 import { vertexLabelOf, localizeText, pointLabel, unitLabel } from './labels';
 import type { Lang, Ref, SceneData, Vec } from './types';
 import { buildWorld, ownerOfDef, ownerOfRef, toPx } from './world';
-import { CROP_PAD_PT, MARK_TO_STROKE, ptToPx, angleArcFor } from './paper';
+import { CROP_PAD_PT, MARK_TO_STROKE, TEXT_RATIO, ptToPx, angleArcFor } from './paper';
 import { withDegree } from './labels';
 
 export const CROP_MESSAGE = 'برجاء تقريب الرموز من النقط الخاصة بها قدر الامكان وعدم ترك فراغات غير مرغوب بها علي جوانب الشكل الاربعة';
@@ -280,8 +280,8 @@ export function inkBoundsPx(rawData: SceneData, lang: Lang = 'en'): InkBox | nul
           if (nx * (mid.x - centroid.x) + ny * (mid.y - centroid.y) < 0) { nx = -nx; ny = -ny; }
           const raw = localizeText(sl.text.trim(), lang, data.style);
           const text = sl.unit ? `${raw} ${unitLabel(lang)}` : raw;
-          const fs = size * 0.9;
-          const ext = Math.abs(nx) * slotW(text, fs) * 0.5 + Math.abs(ny) * fs * 0.45;
+          const fs = size * TEXT_RATIO;
+          const ext = Math.abs(nx) * slotW(text, fs) * 0.5 + Math.abs(ny) * fs * 0.5;
           const gap = ext + size / 38 * 14;
           const sn = s.nudgeByLang?.[lang]?.[`s${i}`] ?? s.nudge[`s${i}`];
           addGlyph(add, { x: mid.x + nx * gap + (sn?.x ?? 0), y: mid.y + ny * gap + (sn?.y ?? 0) }, text, fs, lang, italic);
@@ -387,7 +387,7 @@ export function inkBoundsPx(rawData: SceneData, lang: Lang = 'en'): InkBox | nul
         const markText = withDegree(m.text);
         add(q.x - r, q.y - r); add(q.x + r, q.y + r);
         if (m.text.trim()) {
-          const fs = data.style.fontSize * 0.9;
+          const fs = data.style.fontSize * TEXT_RATIO;
           const n1 = Math.hypot(qa.x - q.x, qa.y - q.y) || 1, n2 = Math.hypot(qb.x - q.x, qb.y - q.y) || 1;
           const u1 = { x: (qa.x - q.x) / n1, y: (qa.y - q.y) / n1 }, u2 = { x: (qb.x - q.x) / n2, y: (qb.y - q.y) / n2 };
           let d = { x: u1.x + u2.x, y: u1.y + u2.y };
