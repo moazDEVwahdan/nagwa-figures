@@ -4,7 +4,7 @@ import { axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUni
 import { toUnits } from '../core/scene';
 import { toPx } from '../core/world';
 import { labelSize } from '../core/labelSizing';
-import { ARROW_TO_STROKE, DOT_TO_STROKE, HEAD_LEN, HEAD_BODY, AXIS_TICK_PT, GRID_COLOR, GRID_STROKE_PT, CURVE_STROKE_PT, ptToPx, barbedHead } from '../core/paper';
+import { AXIS_HEAD_PT, AXIS_POINT_PT, stealthHead, stealthShaftEnd, AXIS_TICK_PT, GRID_COLOR, GRID_STROKE_PT, CURVE_STROKE_PT, ptToPx, barbedHead } from '../core/paper';
 import { formatNumber, isLatinInArabic, localizeFunctionLabel, localizeName, renderSymbol, toArabicDigits } from '../core/labels';
 import { clipRange, curveGeometry } from '../core/functions';
 import { Txt } from './FigureText';
@@ -17,17 +17,17 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
   const coord=(p:AxisCoord)=>'('+[p.x,...a.dimension>1?[p.y]:[],...a.dimension===3?[p.z]:[]].map(number).join(lang==='ar'?'، ':', ')+')';
   const grid=[],ticks=[],axisLines=[],arrows:ReactElement[]=[],texts=[];const zero={x:0,y:0,z:0},origin=P(zero);
   const nScale=axisNumberSize(a);
-  const arrowLen=stroke*ARROW_TO_STROKE*HEAD_LEN,extra=arrowLen+stroke*3;
+  const arrowLen=ptToPx(AXIS_HEAD_PT.len),shaftEnd=stealthShaftEnd(),extra=arrowLen+stroke*3;
   const boundsPts=[...ranges(s.params,a.dimension).flatMap(r=>[P({...zero,[r.key]:r.min}),P({...zero,[r.key]:r.max})]),...a.points.map(p=>P(p.at))];
   const xs=boundsPts.map(p=>p.x),ys=boundsPts.map(p=>p.y);
-  const head=(tip:Vec,u:Vec,id:string)=>{arrows.push(<polygon key={id} data-axis-arrow={id} points={barbedHead(tip,u,arrowLen).map(q=>`${q.x},${q.y}`).join(' ')} fill="#000"/>);};
+  const head=(tip:Vec,u:Vec,id:string)=>{arrows.push(<polygon key={id} data-axis-arrow={id} points={stealthHead(tip,u).map(q=>`${q.x},${q.y}`).join(' ')} fill="#000"/>);};
   for(const r of ranges(s.params,a.dimension)){
     const p=P({...zero,[r.key]:r.min}),q=P({...zero,[r.key]:r.max}),dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,u={x:dx/len,y:dy/len},n={x:u.y,y:-u.x};
     const pTip={x:p.x-u.x*extra,y:p.y-u.y*extra},qTip={x:q.x+u.x*extra,y:q.y+u.y*extra};
     xs.push(pTip.x,qTip.x);ys.push(pTip.y,qTip.y);
     axisLines.push(<line key={r.key} data-axis={r.key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="#000" strokeWidth={stroke}/>);
-    if(r.min<0){axisLines.push(<line key={r.key+'-pad'} x1={p.x} y1={p.y} x2={pTip.x+u.x*arrowLen*HEAD_BODY} y2={pTip.y+u.y*arrowLen*HEAD_BODY} stroke="#000" strokeWidth={stroke}/>);head(pTip,{x:-u.x,y:-u.y},r.key+'-');}
-    if(r.max>0){axisLines.push(<line key={r.key+'+pad'} x1={q.x} y1={q.y} x2={qTip.x-u.x*arrowLen*HEAD_BODY} y2={qTip.y-u.y*arrowLen*HEAD_BODY} stroke="#000" strokeWidth={stroke}/>);head(qTip,u,r.key+'+');}
+    if(r.min<0){axisLines.push(<line key={r.key+'-pad'} x1={p.x} y1={p.y} x2={pTip.x+u.x*shaftEnd} y2={pTip.y+u.y*shaftEnd} stroke="#000" strokeWidth={stroke}/>);head(pTip,{x:-u.x,y:-u.y},r.key+'-');}
+    if(r.max>0){axisLines.push(<line key={r.key+'+pad'} x1={q.x} y1={q.y} x2={qTip.x-u.x*shaftEnd} y2={qTip.y-u.y*shaftEnd} stroke="#000" strokeWidth={stroke}/>);head(qTip,u,r.key+'+');}
     texts.push(txt('axis:'+r.key,{x:qTip.x+u.x*fs*.7,y:qTip.y+u.y*fs*.7},lang==='ar'&&!isLatinInArabic()?({x:'س',y:'ص',z:'ع'}[r.key]):r.key,fs));
     const scale=axisTick(a,r.key);
     if(a.grid||a.numbers)for(const mark of axisTickMarks(r.min,r.max,scale.spacing,scale.steps)){
@@ -59,7 +59,7 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
     <g pointerEvents="none">{grid}{a.planes.map(plane=>{const coords=plane.points.map(id=>a.points.find(p=>p.id===id)!.at),order=planeOrder(coords);return <polygon key={plane.id} data-axis-plane={plane.id} points={order.map(i=>{const p=P(coords[i]);return p.x+','+p.y;}).join(' ')} stroke="#000" strokeWidth={stroke} fill="#dce7eb" fillOpacity=".38"/>;})}{(a.equations??[]).map(eq=>{const g=equationGeometry(eq,s.params,a.dimension);if(!g)return null;if(eq.kind==='plane')return <polygon key={eq.id} data-axis-equation="plane" points={g.map(p=>{const q=P(p);return q.x+','+q.y;}).join(' ')} stroke="#000" strokeWidth={stroke} fill="#dce7eb" fillOpacity=".38"/>;const [p,q]=g.map(P);return <line key={eq.id} data-axis-equation={eq.kind} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="#000" strokeWidth={stroke} strokeDasharray={eq.dashed?'9 6':undefined} markerStart={eq.kind==='line'?`url(#${marker})`:undefined} markerEnd={`url(#${marker})`}/>;})}{curves}{axisLines}{arrows}{ticks}
     {a.lines.map(l=>{const from=a.points.find(p=>p.id===l.a)!.at,to=a.points.find(p=>p.id===l.b)!.at,ends=l.kind==='line'?clipAxisLine(from,to,s.params,a.dimension):[from,to];if(!ends)return null;const [p,q]=ends.map(P);return <line key={l.id} data-axis-line={l.kind} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="#000" strokeWidth={stroke} strokeDasharray={l.dashed?'9 6':undefined} markerStart={l.kind==='line'?`url(#${marker})`:undefined} markerEnd={`url(#${marker})`}/>;})}</g>
     {texts}
-    {a.points.map(point=>{const p=P(point.at),name=localizeName(point.name,lang,s.caseMode,data.style);return <g key={point.id}><circle data-axis-point={point.id} cx={p.x} cy={p.y} r={stroke*DOT_TO_STROKE} fill="#000" pointerEvents="none"/>{point.showName&&txt('axis-name:'+point.id,{x:p.x+fs*.58,y:p.y-fs*.6},name,fs*.8)}{point.showCoordinates&&txt('axis-coord:'+point.id,point.coordinatePosition==='below'?{x:p.x,y:p.y+fs*1.05}:{x:p.x+fs*(.8+coord(point.at).length*.72*.28),y:p.y+fs*.2},coord(point.at),fs*.72,'tick')}</g>;})}
+    {a.points.map(point=>{const p=P(point.at),name=localizeName(point.name,lang,s.caseMode,data.style);return <g key={point.id}><circle data-axis-point={point.id} cx={p.x} cy={p.y} r={ptToPx(AXIS_POINT_PT)} fill="#000" pointerEvents="none"/>{point.showName&&txt('axis-name:'+point.id,{x:p.x+fs*.58,y:p.y-fs*.6},name,fs*.8)}{point.showCoordinates&&txt('axis-coord:'+point.id,point.coordinatePosition==='below'?{x:p.x,y:p.y+fs*1.05}:{x:p.x+fs*(.8+coord(point.at).length*.72*.28),y:p.y+fs*.2},coord(point.at),fs*.72,'tick')}</g>;})}
     {interactive&&tool?.shape===s.id&&tool.picks.map((p,i)=>{const at=P(p);return <circle key={'pick'+i} cx={at.x} cy={at.y} r={11*ui} fill="none" stroke="#14796d" strokeWidth={3*ui} pointerEvents="none"/>;})}
   </g>;
 }

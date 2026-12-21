@@ -84,6 +84,17 @@ export const TICK_LEN_PT = 8;
 export const TICK_STEP_PT = 4.5;
 /** Axis tick: 5 pt long, centred on the axis. */
 export const AXIS_TICK_PT = 5;
+/** Axis arrow head, the tool's filled "stealth" head: length 7 pt, half width 2.65 pt, back notch 1.3 pt, shaft stops 0.35 pt past the notch. */
+export const AXIS_HEAD_PT = { len: 7, half: 2.65, notch: 1.3, overlap: 0.35 };
+/** Axis point dot radius (pt). */
+export const AXIS_POINT_PT = 2.15;
+export function stealthHead(tip: { x: number; y: number }, dir: { x: number; y: number }): { x: number; y: number }[] {
+  const len = ptToPx(AXIS_HEAD_PT.len), w = ptToPx(AXIS_HEAD_PT.half), notch = ptToPx(AXIS_HEAD_PT.notch);
+  const base = { x: tip.x - dir.x * len, y: tip.y - dir.y * len }, nx = -dir.y, ny = dir.x;
+  return [tip, { x: base.x + nx * w, y: base.y + ny * w }, { x: base.x + dir.x * notch, y: base.y + dir.y * notch }, { x: base.x - nx * w, y: base.y - ny * w }];
+}
+/** Distance from the tip back to where the axis line stops under the head. */
+export const stealthShaftEnd = () => ptToPx(AXIS_HEAD_PT.len - AXIS_HEAD_PT.notch - AXIS_HEAD_PT.overlap);
 /** Coordinate grid and function curves, as in the tool. */
 export const GRID_STROKE_PT = 0.55;
 export const GRID_COLOR = '#D3D3D3';

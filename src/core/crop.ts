@@ -14,7 +14,7 @@ import { placeLabel, placeOutward, type Box, type Obstacles } from './labelPlace
 import { vertexLabelOf, localizeText, pointLabel, unitLabel } from './labels';
 import type { Lang, Ref, SceneData, Vec } from './types';
 import { buildWorld, ownerOfDef, ownerOfRef, toPx } from './world';
-import { CROP_PAD_PT, MARK_TO_STROKE, TEXT_RATIO, ptToPx, angleArcFor } from './paper';
+import { CROP_PAD_PT, MARK_TO_STROKE, TEXT_RATIO, AXIS_HEAD_PT, AXIS_POINT_PT, ptToPx, angleArcFor } from './paper';
 import { withDegree } from './labels';
 
 export const CROP_MESSAGE = 'برجاء تقريب الرموز من النقط الخاصة بها قدر الامكان وعدم ترك فراغات غير مرغوب بها علي جوانب الشكل الاربعة';
@@ -144,13 +144,13 @@ function addAxesInk(add: (x: number, y: number) => void, data: SceneData, s: Sha
   };
   const coord = (p: AxisCoord) => '(' + [p.x, ...(a.dimension > 1 ? [p.y] : []), ...(a.dimension === 3 ? [p.z] : [])].map(number).join(lang === 'ar' ? '، ' : ', ') + ')';
   const zero = { x: 0, y: 0, z: 0 };
-  const arrowLen = stroke * ARROW_TO_STROKE * HEAD_LEN, extra = arrowLen + stroke * 3;
+  const arrowLen = ptToPx(AXIS_HEAD_PT.len), extra = arrowLen + stroke * 3;
   const nScale = axisNumberSize(a);
   for (const r of ranges(s.params, a.dimension)) {
     const p = P({ ...zero, [r.key]: r.min }), q = P({ ...zero, [r.key]: r.max });
     const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, u = { x: dx / len, y: dy / len }, n = { x: u.y, y: -u.x };
     const pTip = { x: p.x - u.x * extra, y: p.y - u.y * extra }, qTip = { x: q.x + u.x * extra, y: q.y + u.y * extra };
-    const hw = arrowLen * 0.4;
+    const hw = ptToPx(AXIS_HEAD_PT.half);
     for (const [tip, dir, on] of [[pTip, { x: -u.x, y: -u.y }, r.min < 0], [qTip, u, r.max > 0]] as const) {
       if (!on) continue;
       add(tip.x, tip.y);
@@ -199,7 +199,7 @@ function addAxesInk(add: (x: number, y: number) => void, data: SceneData, s: Sha
     const g = equationGeometry(eq, s.params, a.dimension);
     if (g) for (const e of g) { const q = P(e); add(q.x, q.y); }
   }
-  const rr = stroke * 2;
+  const rr = Math.max(stroke * 2, ptToPx(AXIS_POINT_PT));
   for (const point of a.points) {
     const p = P(point.at);
     add(p.x - rr, p.y - rr); add(p.x + rr, p.y + rr);
