@@ -25,7 +25,9 @@ interface BuildSpec {
   shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
   points?: { id: string; x: number; y: number; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: string; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
+  /** angles: at = the vertex, a and b = a point on each arm. */
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
+  /** rights: [vertex, pointOnArm1, pointOnArm2]. The VERTEX COMES FIRST, e.g. right angle at B in triangle ABC is ["B","A","C"]. */
   rights?: [PointRef, PointRef, PointRef][];
 }`;
 
@@ -42,7 +44,7 @@ Rules:
 - Use "points" and "lines" only for things the catalogue lacks, or to add construction lines (altitude, median, extra segments) between existing vertices.
 - Never set "canvas"; the page sizes it.
 - Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
-- Mark right angles with "rights" and equal angles/arcs with "angles" only when the description says so.
+- Add a right-angle mark ("rights") or an angle mark ("angles") ONLY for an angle the description explicitly names (e.g. "right angle at B", "angle ABC = 40°"). Never add marks the description does not state, even if something is implied (an altitude gets no right-angle mark unless the text asks for it).
 - Do not invent numbers that the description does not give. Use "text" on lines/angles only for values the description states.
 - If the description cannot be drawn with this spec, return {"error":"short reason"}.
 

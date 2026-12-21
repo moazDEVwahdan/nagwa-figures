@@ -83,6 +83,7 @@ export interface BuildSpec {
   /** a/b: a spec point id, or `{shape: index, vertex: i}`. */
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: ConLine['arrow']; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
+  /** [vertex, pointOnArm1, pointOnArm2] — the vertex is FIRST. */
   rights?: [PointRef, PointRef, PointRef][];
 }
 type PointRef = string | { shape: number; vertex: number };
