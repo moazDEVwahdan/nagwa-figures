@@ -40,6 +40,7 @@ ${SPEC_TYPE}
 Rules:
 - Prefer a catalogue shape (shapes[].def) over building from points and lines. Use its params for sizes; vertices are named automatically (A, B, C ...), and vertex i of a shape is the i-th vertex in that order (0-based).
 - Use "points" and "lines" only for things the catalogue lacks, or to add construction lines (altitude, median, extra segments) between existing vertices.
+- Never set "canvas"; the page sizes it.
 - Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
 - Mark right angles with "rights" and equal angles/arcs with "angles" only when the description says so.
 - Do not invent numbers that the description does not give. Use "text" on lines/angles only for values the description states.
@@ -77,7 +78,9 @@ export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promis
     if (spec.error) throw new Error('Claude says it cannot draw this: ' + spec.error);
     log(`Got a spec (${r.ms ? Math.round(r.ms / 1000) + ' s' : 'ok'}). Drawing…`);
     try {
+      delete spec.canvas; // the page sizes the canvas itself
       await nagwa().build(spec);
+      await nagwa().fit();
       const c = await nagwa().check();
       if (c.ok) return { spec, source: 'ai' };
       lastErr = 'check() reported: ' + JSON.stringify(c.issues).slice(0, 600);
