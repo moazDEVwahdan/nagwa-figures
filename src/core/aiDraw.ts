@@ -49,6 +49,7 @@ Rules:
 - A circle that must pass through or be centred on given points is NOT a catalogue circle shape: use "circles" (never a "circle" shape for such a circle). Put a point on that circle with a polar point from its centre.
 - Check the numbers before drawing. Compute what you can (Pythagoras, angle sums, similar triangles). If the description contradicts itself (e.g. a stated angle that does not match the stated sides), do NOT draw: return {"error":"what is inconsistent and what the correct value would be"}.
 - Side lengths of a catalogue shape are shown by its own labels; do not add lines just to carry a length unless needed. Tell the shape its sizes through params.
+- tri-right: its vertices are A(0), B(1), C(2); with rightAt=1 (the default) the right angle is at B, l1 is the leg BC and l2 is the leg AB. Other values of rightAt move the right angle to that vertex.
 - Never set "canvas"; the page sizes it.
 - Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
 - Add a right-angle mark ("rights") or an angle mark ("angles") ONLY for an angle the description explicitly names (e.g. "right angle at B", "angle ABC = 40°"). Never add marks the description does not state, even if something is implied (an altitude gets no right-angle mark unless the text asks for it).
@@ -72,6 +73,26 @@ function extractJson(text: string): any {
 /** Parsers-first hook: later this will return a spec for descriptions the built-in parsers recognise. */
 export function tryParsers(_text: string): object | null { return null; }
 
+/** One self-check: show Claude what was really drawn (measured) and let it correct the spec if it differs from the description. */
+async function verify(altText: string, spec: object, log: AiLog): Promise<object | null> {
+  try {
+    log('Checking the drawing against the description…');
+    const rows = nagwa().measure().rows;
+    const prompt = `Description:\n${altText.trim()}\n\nSpec that was drawn:\n${JSON.stringify(spec)}\n\nMeasured result (lengths in cm, angles in degrees; names of sides/angles use the vertex letters of the drawing):\n${JSON.stringify(rows)}\n\nCompare every length, angle and relation the description states with the measured result and with the spec (points on the circle, perpendiculars, midpoints, labels). If everything matches, reply exactly {"ok":true}. If something differs, reply with a corrected full JSON spec only (for example swap the leg params if AB and BC are exchanged).`;
+    const r = await call('/ask', { method: 'POST', headers: { 'content-type': 'application/json', 'x-figure-studio': '1' }, body: JSON.stringify({ prompt, system: systemPrompt() }) });
+    if (!r.ok) return null;
+    const j = extractJson(r.text);
+    if (j.ok === true || j.error) return null;
+    delete j.canvas;
+    log('Fixing a mismatch found by the check…');
+    await nagwa().build(j);
+    const c = await nagwa().check();
+    if (c.ok) return j;
+    await nagwa().build(spec); await nagwa().check();
+    return null;
+  } catch { return null; }
+}
+
 export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promise<{ spec: object; source: 'parser' | 'ai' }> {
   const fromParser = tryParsers(altText);
   if (fromParser) { await nagwa().build(fromParser); return { spec: fromParser, source: 'parser' }; }
@@ -91,7 +112,10 @@ export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promis
       await nagwa().build(spec);
       await nagwa().fit();
       const c = await nagwa().check();
-      if (c.ok) return { spec, source: 'ai' };
+      if (c.ok) {
+        const fixed = await verify(altText, spec, log);
+        return { spec: fixed ?? spec, source: 'ai' };
+      }
       lastErr = 'check() reported: ' + JSON.stringify(c.issues).slice(0, 600);
     } catch (e: any) { lastErr = String(e.message || e); }
     log('Fixing: ' + lastErr.slice(0, 160));
