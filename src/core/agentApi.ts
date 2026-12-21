@@ -7,7 +7,7 @@ import { fitScene } from './world';
 import { buildSvg, figureFiles, svgToPng } from './exportImage';
 import { cropScene } from './crop';
 import { loadProjectText, projectText } from './project';
-import type { ConLine, ConMark, ConPoint, Lang, Ref, SceneData } from './types';
+import type { ConLine, ConMark, ConPoint, Lang, PointDef, Ref, SceneData } from './types';
 import type { Target } from './tools';
 
 /**
@@ -79,7 +79,8 @@ export interface BuildSpec {
   /** Shapes from the catalogue (see describe()). Referenced by index in `lines`/`angles`/`rights`. */
   shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
   /** Free named points in scene units (y up). */
-  points?: { id: string; x: number; y: number; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
+  /** A point is EITHER fixed (x,y), OR on a segment (ratio: a + k(b-a); k 0..1 is on it, outside is on the extension), OR the foot of the perpendicular from `from` on line a-b (foot). ratio/foot points follow the shapes they refer to. */
+  points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
   /** a/b: a spec point id, or `{shape: index, vertex: i}`. */
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: ConLine['arrow']; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
@@ -115,7 +116,13 @@ async function build(spec: BuildSpec) {
     const id = made[r.shape] ?? fail(`shape index ${r.shape} does not exist.`);
     return { s: id, i: r.vertex };
   };
-  const points = (spec.points ?? []).map((p) => ({ id: p.id, name: p.name || '', showLabel: !!p.name, dot: !!p.dot, circled: p.circled, color: p.color, nameAr: p.nameAr, def: { t: 'world', x: p.x, y: p.y } })) as unknown as ConPoint[];
+  const defOfPoint = (p: NonNullable<BuildSpec['points']>[number]): PointDef => {
+    if (p.ratio) return { t: 'ratio', a: ref(p.ratio.a), b: ref(p.ratio.b), k: Number(p.ratio.k) };
+    if (p.foot) return { t: 'foot', from: ref(p.foot.from), a: ref(p.foot.a), b: ref(p.foot.b) };
+    if (typeof p.x !== 'number' || typeof p.y !== 'number') fail(`point "${p.id}" needs x and y, or ratio, or foot.`);
+    return { t: 'world', x: p.x as number, y: p.y as number };
+  };
+  const points = (spec.points ?? []).map((p) => ({ id: p.id, name: p.name || '', showLabel: !!p.name, dot: !!p.dot, circled: p.circled, color: p.color, nameAr: p.nameAr, def: defOfPoint(p) })) as unknown as ConPoint[];
   const lines = (spec.lines ?? []).map((l, i) => ({ id: 'l' + i, a: ref(l.a), b: ref(l.b), dashed: !!l.dashed, arrow: l.arrow || 'none', kind: l.force ? 'force' : undefined, vec: l.vec, heads: l.heads, caps: l.caps, color: l.color, symbol: l.symbol, label: { text: l.text || '', unit: false } })) as unknown as ConLine[];
   const marks = [
     ...(spec.angles ?? []).map((a, i) => ({ id: 'm' + i, kind: 'angle', at: ref(a.at), a: ref(a.a), b: ref(a.b), text: a.text || '', color: a.color, fill: a.fill, size: a.size })),

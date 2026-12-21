@@ -23,7 +23,8 @@ const SPEC_TYPE = `type PointRef = string | { shape: number; vertex: number };  
 interface BuildSpec {
   canvas?: { w: number; h: number };
   shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
-  points?: { id: string; x: number; y: number; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
+  /** A point is EITHER fixed {x,y}, OR on a segment {ratio:{a,b,k}} = a + k(b-a) (k in 0..1 lies on it), OR {foot:{from,a,b}} = foot of the perpendicular from "from" onto line a-b. ratio/foot points move together with their shapes. */
+  points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: string; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
   /** angles: at = the vertex, a and b = a point on each arm. */
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
@@ -42,6 +43,8 @@ ${SPEC_TYPE}
 Rules:
 - Prefer a catalogue shape (shapes[].def) over building from points and lines. Use its params for sizes; vertices are named automatically (A, B, C ...), and vertex i of a shape is the i-th vertex in that order (0-based).
 - Use "points" and "lines" only for things the catalogue lacks, or to add construction lines (altitude, median, extra segments) between existing vertices.
+- A figure made only of fixed x,y points cannot be moved or rotated as a whole in the app. So whenever the figure IS a catalogue shape (triangle, quadrilateral, circle...), build it with "shapes", and add extra points with ratio/foot referring to its vertices ({"shape":0,"vertex":1}), never with fixed x,y. Example: altitude from B to AC in a triangle shape: points:[{"id":"D","name":"D","foot":{"from":{"shape":0,"vertex":1},"a":{"shape":0,"vertex":0},"b":{"shape":0,"vertex":2}}}], lines:[{"a":{"shape":0,"vertex":1},"b":"D","dashed":true}].
+- Side lengths of a catalogue shape are shown by its own labels; do not add lines just to carry a length unless needed. Tell the shape its sizes through params.
 - Never set "canvas"; the page sizes it.
 - Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
 - Add a right-angle mark ("rights") or an angle mark ("angles") ONLY for an angle the description explicitly names (e.g. "right angle at B", "angle ABC = 40°"). Never add marks the description does not state, even if something is implied (an altitude gets no right-angle mark unless the text asks for it).
