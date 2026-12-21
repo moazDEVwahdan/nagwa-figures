@@ -39,8 +39,8 @@ export function AiDrawDialog({ onClose }: { onClose: () => void }) {
         {!ready && (
           <div className="hint" style={{ lineHeight: 1.7 }}>
             <b>One-time setup:</b> open Terminal (Mac) or PowerShell (Windows), paste the line below and press Enter. It installs what is missing, asks you to log in to Claude, then starts the bridge. Keep that window open while you use this.
-            <div style={{ display: 'flex', gap: 6, margin: '6px 0' }}><code style={{ flex: 1, overflowX: 'auto', whiteSpace: 'nowrap', padding: 6, background: 'rgba(127,127,127,.15)', borderRadius: 6 }}>{MAC}</code><button className="btn ghost" onClick={() => copy(MAC)}>Copy (Mac)</button></div>
-            <div style={{ display: 'flex', gap: 6 }}><code style={{ flex: 1, overflowX: 'auto', whiteSpace: 'nowrap', padding: 6, background: 'rgba(127,127,127,.15)', borderRadius: 6 }}>{WIN}</code><button className="btn ghost" onClick={() => copy(WIN)}>Copy (Windows)</button></div>
+            <div style={{ margin: '6px 0' }}><b>Mac:</b> <button className="btn sm" style={{ width: 'auto', display: 'inline-block' }} onClick={() => copy(MAC)}>Copy</button><code style={{ display: 'block', overflowX: 'auto', whiteSpace: 'nowrap', padding: 6, marginTop: 4, background: 'rgba(127,127,127,.15)', borderRadius: 6 }}>{MAC}</code></div>
+            <div style={{ margin: '6px 0' }}><b>Windows:</b> <button className="btn sm" style={{ width: 'auto', display: 'inline-block' }} onClick={() => copy(WIN)}>Copy</button><code style={{ display: 'block', overflowX: 'auto', whiteSpace: 'nowrap', padding: 6, marginTop: 4, background: 'rgba(127,127,127,.15)', borderRadius: 6 }}>{WIN}</code></div>
             <p>If Chrome asks to allow this site to connect to devices on your local network, choose Allow.</p>
           </div>
         )}
