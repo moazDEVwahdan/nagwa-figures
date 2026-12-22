@@ -1,6 +1,6 @@
 import { useId, type ReactElement } from 'react';
 import type { AxisCoord, AxesTool, Lang, SceneData, ShapeInstance, Vec } from '../core/types';
-import { axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUnit, clipAxisLine, planeOrder, projectAxes, ranges, equationGeometry } from '../core/axes';
+import { axisEnds, axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUnit, clipAxisLine, planeOrder, projectAxes, ranges, equationGeometry } from '../core/axes';
 import { toUnits } from '../core/scene';
 import { toPx } from '../core/world';
 import { labelSize } from '../core/labelSizing';
@@ -23,7 +23,8 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
   const head=(tip:Vec,u:Vec,id:string)=>{arrows.push(<polygon key={id} data-axis-arrow={id} points={stealthHead(tip,u).map(q=>`${q.x},${q.y}`).join(' ')} fill="#000"/>);};
   for(const r of ranges(s.params,a.dimension)){
     const p=P({...zero,[r.key]:r.min}),q=P({...zero,[r.key]:r.max}),dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,u={x:dx/len,y:dy/len},n={x:u.y,y:-u.x};
-    const pTip={x:p.x-u.x*extra,y:p.y-u.y*extra},qTip={x:q.x+u.x*extra,y:q.y+u.y*extra};
+    const ends=axisEnds(r,axisTick(a,r.key).spacing),pe=P({...zero,[r.key]:ends.lo}),qe=P({...zero,[r.key]:ends.hi});
+    const pTip={x:pe.x-u.x*extra,y:pe.y-u.y*extra},qTip={x:qe.x+u.x*extra,y:qe.y+u.y*extra};
     xs.push(pTip.x,qTip.x);ys.push(pTip.y,qTip.y);
     axisLines.push(<line key={r.key} data-axis={r.key} x1={p.x} y1={p.y} x2={q.x} y2={q.y} stroke="#000" strokeWidth={stroke}/>);
     if(r.min<0){axisLines.push(<line key={r.key+'-pad'} x1={p.x} y1={p.y} x2={pTip.x+u.x*shaftEnd} y2={pTip.y+u.y*shaftEnd} stroke="#000" strokeWidth={stroke}/>);head(pTip,{x:-u.x,y:-u.y},r.key+'-');}

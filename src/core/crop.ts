@@ -1,7 +1,7 @@
 import { inferFrame } from './imageFrames';
 import { FONT_AR, FONT_EN } from './fonts';
 import { dataForLang, geometryOf, placeShape, toUnits } from './scene';
-import { axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUnit, clipAxisLine, equationGeometry, planeOrder, projectAxes, ranges } from './axes';
+import { axisEnds, axisNumberSize, axisTick, axisTickMarks, axisRayHidden, axisUsesTickUnit, clipAxisLine, equationGeometry, planeOrder, projectAxes, ranges } from './axes';
 import { chartLayout } from './chartLayout';
 import { formatNumber, isLatinInArabic, localizeFunctionLabel, localizeName as localizeVertexName, renderSymbol, toArabicDigits } from './labels';
 import { curveGeometry } from './functions';
@@ -149,7 +149,8 @@ function addAxesInk(add: (x: number, y: number) => void, data: SceneData, s: Sha
   for (const r of ranges(s.params, a.dimension)) {
     const p = P({ ...zero, [r.key]: r.min }), q = P({ ...zero, [r.key]: r.max });
     const dx = q.x - p.x, dy = q.y - p.y, len = Math.hypot(dx, dy) || 1, u = { x: dx / len, y: dy / len }, n = { x: u.y, y: -u.x };
-    const pTip = { x: p.x - u.x * extra, y: p.y - u.y * extra }, qTip = { x: q.x + u.x * extra, y: q.y + u.y * extra };
+    const ends = axisEnds(r, axisTick(a, r.key).spacing), pe = P({ ...zero, [r.key]: ends.lo }), qe = P({ ...zero, [r.key]: ends.hi });
+    const pTip = { x: pe.x - u.x * extra, y: pe.y - u.y * extra }, qTip = { x: qe.x + u.x * extra, y: qe.y + u.y * extra };
     const hw = ptToPx(AXIS_HEAD_PT.half);
     for (const [tip, dir, on] of [[pTip, { x: -u.x, y: -u.y }, r.min < 0], [qTip, u, r.max > 0]] as const) {
       if (!on) continue;

@@ -13,6 +13,12 @@ export function axisTick(a:AxesSettings,key:AxisKey){
   const steps=t?.steps&&t.steps>0?t.steps:(a.numberStep&&a.numberStep>0?a.numberStep:a.step);
   return {spacing,steps};
 }
+/** Where the arrow heads of an axis start: one tick spacing (the unit of the drawing) after the last numbered tick, with no number there. */
+export function axisEnds(r:{min:number;max:number},spacing:number){
+  const sp=spacing>0?spacing:1,r10=(v:number)=>Number(v.toFixed(10));
+  const lastP=Math.floor(Math.max(r.max,0)/sp+1e-8)*sp,lastN=Math.floor(Math.max(-r.min,0)/sp+1e-8)*sp;
+  return {lo:r.min<0?r10(-(lastN+sp)):r.min,hi:r.max>0?r10(lastP+sp):r.max};
+}
 export function axisNumberStep(a:AxesSettings,key:AxisKey='x'){return axisTick(a,key).steps;}
 export function axisNumberStart(a:AxesSettings,key:AxisKey='x'){return axisTick(a,key).steps;}
 export function axisNumberSize(a:AxesSettings){return a.numberSize&&a.numberSize>0?a.numberSize:1;}
