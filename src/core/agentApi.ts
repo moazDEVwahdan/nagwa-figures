@@ -82,7 +82,7 @@ export interface BuildSpec {
   /** A point is EITHER fixed (x,y), OR polar (from + dist at angle degrees CCW from +x; use it for a point ON a circle: from = the centre, dist = the radius), OR on a segment (ratio: a + k(b-a); k 0..1 is on it, outside is on the extension), OR the foot of the perpendicular from `from` on line a-b (foot). ratio/foot points follow the shapes they refer to. */
   points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; polar?: { from: PointRef; angle: number; dist: number }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
   /** a/b: a spec point id, or `{shape: index, vertex: i}`. */
-  /** Circles through existing points: `through` with 2 points = they are the ends of a diameter, 3+ = the circle through them; or `center` + `through` one point. Built at the points' current positions (a circle is its own shape). */
+  /** Circles through existing points: `through` with 2 points = they are the ends of a diameter, 3+ = the circle through them; or `center` + `through` one point. The circle is pinned to those points: it follows the shapes they belong to and cannot be moved alone. */
   circles?: ({ through: PointRef[]; center?: undefined } | { center: PointRef; through: [PointRef] })[];
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: ConLine['arrow']; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
   angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
@@ -153,7 +153,8 @@ async function build(spec: BuildSpec) {
         }
       }
       if (!(r >= 0.5 && r <= 100)) fail(`circles[${i}]: radius ${Math.round(r * 100) / 100} is outside 0.5..100.`);
-      return { ...newShape('circle', { r }), offset: cen };
+      const pin = c.center !== undefined ? { through: [ref(c.through[0])], center: ref(c.center) } : { through: c.through.map(ref) };
+      return { ...newShape('circle', { r }), offset: cen, pin };
     });
     useStore.setState({ shapes: [...g().shapes, ...made2] });
   }

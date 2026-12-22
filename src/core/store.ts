@@ -1,4 +1,5 @@
 import { validateAxes } from './axes';
+import { repinShapes } from './pinning';
 import { validateChart } from './charts';
 import { create } from 'zustand';
 import { appendScene } from './sceneClone';
@@ -671,6 +672,13 @@ function ownerCache(d: SceneData, pointId: string): string | undefined {
   const p = d.points.find((q) => q.id === pointId);
   return p ? ownerOfDef(d, p.def) : undefined;
 }
+
+/* Pinned circles follow the points they pass through, whatever moved them (drag, rotate, typed values, undo). */
+useStore.subscribe((s, prev) => {
+  if (s.shapes === prev.shapes && s.points === prev.points) return;
+  const next = repinShapes(s as unknown as SceneData);
+  if (next) useStore.setState({ shapes: next });
+});
 
 /* Keep the "English digits & symbols in the Arabic image" switch in step with the project style. Registered at module load, so it runs before any component re-renders. */
 setLatinInArabic(!!useStore.getState().style.latinInArabic);

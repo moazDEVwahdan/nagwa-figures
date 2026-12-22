@@ -774,7 +774,9 @@ export const TOOLS: ToolDef[] = [
       }
       if (r < 0.5 || r > 100) fail(`That circle would have radius ${Math.round(r * 100) / 100}; circles here must have a radius between 0.5 and 100.`);
       const shape = newShape('circle', { r });
-      b.shapes.push({ ...shape, offset: c });
+      // Picked on existing points: pin the circle to them, so it follows those shapes and cannot drift off them.
+      const refs = picks.every((t) => t.kind === 'point') ? picks.map((t) => (t as Extract<Target, { kind: 'point' }>).ref) : null;
+      b.shapes.push({ ...shape, offset: c, ...(refs ? { pin: { through: refs } } : {}) });
     }),
   },
   {

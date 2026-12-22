@@ -80,6 +80,8 @@ export interface ShapeInstance {
   params: Record<string, number>;
   /** Offset from the image center, in scene units (y up). */
   offset: Vec;
+  /** Circle only: pinned to points. Its centre and radius are recomputed from these whenever anything moves, so it can't be moved alone and follows the shapes it passes through. `through` 2 points = diameter ends, 3+ = circle through them; with `center`, through[0] is a point on the circle. */
+  pin?: { through: Ref[]; center?: Ref };
   /** Degrees, counter-clockwise. */
   rotation: number;
   /** User scale multiplier (uniform). */

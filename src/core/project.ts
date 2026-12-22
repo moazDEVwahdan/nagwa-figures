@@ -54,6 +54,7 @@ export function parseProjectText(text: string): ProjectDocument {
     const def = SHAPE_DEFS.find(x => x.id === s.defId);
     if (!def || !s.params || !def.params.every(p => finite(s.params[p.key]) && s.params[p.key] >= p.min && s.params[p.key] <= p.max && (!p.options || p.options.some(o => o.value === s.params[p.key])))) fail();
     if (!SHAPE_DEFS.find(x => x.id === s.defId) || !s.params || !Object.values(s.params).every(finite) || !vec(s.offset) || !finite(s.rotation) || !finite(s.scale) || s.scale <= 0 || (s.scaleX !== undefined && (!finite(s.scaleX) || s.scaleX <= 0)) || (s.scaleY !== undefined && (!finite(s.scaleY) || s.scaleY <= 0)) || !Array.isArray(s.names) || !s.names.every((n: unknown) => typeof n === 'string') || !['upper','lower'].includes(s.caseMode) || !s.center || typeof s.center.name !== 'string' || typeof s.center.show !== 'boolean' || !s.nudge || !Object.values(s.nudge).every(vec) || !nudges(s.nudgeByLang, true)) fail();
+    if(s.pin!==undefined&&!(s.defId==='circle'&&s.pin&&Array.isArray(s.pin.through)&&s.pin.through.every(ref)&&(s.pin.center===undefined||ref(s.pin.center))))fail();
     for(const k of ['color','fillColor'])if(s[k]!==undefined&&!/^#[0-9a-fA-F]{6}$/.test(s[k]))fail();
     if(s.hideSplitRightMarks!==undefined&&typeof s.hideSplitRightMarks!=='boolean')fail();
     if(def?.kind==='axes')validateAxes(s);
