@@ -21,6 +21,7 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
   const boundsPts=[...ranges(s.params,a.dimension).flatMap(r=>[P({...zero,[r.key]:r.min}),P({...zero,[r.key]:r.max})]),...a.points.map(p=>P(p.at))];
   const xs=boundsPts.map(p=>p.x),ys=boundsPts.map(p=>p.y);
   const head=(tip:Vec,u:Vec,id:string)=>{arrows.push(<polygon key={id} data-axis-arrow={id} points={stealthHead(tip,u).map(q=>`${q.x},${q.y}`).join(' ')} fill="#000"/>);};
+  const endsOf=(key:'x'|'y'|'z')=>{const rg=ranges(s.params,a.dimension).find(q=>q.key===key)!;return axisEnds(rg,axisTick(a,key).spacing);};
   for(const r of ranges(s.params,a.dimension)){
     const p=P({...zero,[r.key]:r.min}),q=P({...zero,[r.key]:r.max}),dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy)||1,u={x:dx/len,y:dy/len},n={x:u.y,y:-u.x};
     const ends=axisEnds(r,axisTick(a,r.key).spacing),pe=P({...zero,[r.key]:ends.lo}),qe=P({...zero,[r.key]:ends.hi});
@@ -31,9 +32,10 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
     if(r.max>0){axisLines.push(<line key={r.key+'+pad'} x1={q.x} y1={q.y} x2={qTip.x-u.x*shaftEnd} y2={qTip.y-u.y*shaftEnd} stroke="#000" strokeWidth={stroke}/>);head(qTip,u,r.key+'+');}
     texts.push(txt('axis:'+r.key,{x:qTip.x+u.x*fs*.7,y:qTip.y+u.y*fs*.7},lang==='ar'&&!isLatinInArabic()?({x:'س',y:'ص',z:'ع'}[r.key]):r.key,fs));
     const scale=axisTick(a,r.key);
+    if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',oe=endsOf(other);for(const g of [r.min<0?ends.lo:null,r.max>0?ends.hi:null]){if(g===null)continue;const lo=P({...zero,[r.key]:g,[other]:oe.lo}),hi=P({...zero,[r.key]:g,[other]:oe.hi});grid.push(<line key={r.key+'end'+g} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke={GRID_COLOR} strokeWidth={ptToPx(GRID_STROKE_PT)}/>);}}
     if(a.grid||a.numbers)for(const mark of axisTickMarks(r.min,r.max,scale.spacing,scale.steps)){
       const at=P({...zero,[r.key]:mark.geo});
-      if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',lo=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Min']}),hi=P({...zero,[r.key]:mark.geo,[other]:s.params[other+'Max']});grid.push(<line key={r.key+mark.geo} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke={GRID_COLOR} strokeWidth={ptToPx(GRID_STROKE_PT)}/>);}
+      if(a.dimension===2&&a.grid){const other=r.key==='x'?'y':'x',oe=endsOf(other),lo=P({...zero,[r.key]:mark.geo,[other]:oe.lo}),hi=P({...zero,[r.key]:mark.geo,[other]:oe.hi});grid.push(<line key={r.key+mark.geo} data-axis-grid={r.key} x1={lo.x} y1={lo.y} x2={hi.x} y2={hi.y} stroke={GRID_COLOR} strokeWidth={ptToPx(GRID_STROKE_PT)}/>);}
       if(a.numbers){
         ticks.push(<line key={r.key+'t'+mark.geo} data-axis-tick={r.key} x1={at.x-n.x*ptToPx(AXIS_TICK_PT)/2} y1={at.y-n.y*ptToPx(AXIS_TICK_PT)/2} x2={at.x+n.x*ptToPx(AXIS_TICK_PT)/2} y2={at.y+n.y*ptToPx(AXIS_TICK_PT)/2} stroke="#000" strokeWidth={stroke}/>);
         if(!axisRayHidden(a,r.key,mark.geo)){
