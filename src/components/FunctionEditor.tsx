@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { AxisFunction, ShapeInstance } from '../core/types';
 import { addAxisFunction, nextCurveColor, removeAxisFunction, updateAxisFunction, type FunctionInput } from '../core/axisActions';
-import { compileFunction, evalAreaBound, evalConstant, isQuadratic, xUnit } from '../core/functions';
+import { compileFunction, evalAreaBound, evalConstant, xUnit } from '../core/functions';
 import { useStore } from '../core/store';
 import { Tooltip } from './Tooltip';
 import { ColorSwatches } from './ColorSwatches';
@@ -32,7 +32,6 @@ export function FunctionEditor({s}:{s:ShapeInstance}){
  <div className="fields"><label className="field"><span>Domain from (optional)</span><input dir="ltr" aria-label="Function domain from" value={f.from} placeholder="axis minimum" onChange={e=>setF({...f,from:e.target.value})} onBlur={()=>{if(editing)change({});}} /></label><label className="field"><span>Domain to (optional)</span><input dir="ltr" aria-label="Function domain to" value={f.to} placeholder="axis maximum" onChange={e=>setF({...f,to:e.target.value})} onBlur={()=>{if(editing)change({});}} /></label></div>
  <label className="field"><span>Curve label</span><input dir="ltr" aria-label="Function label" value={f.label} placeholder="f(x)" onChange={e=>setF({...f,label:e.target.value})} onBlur={()=>{if(editing)change({});}} /></label>
  <label className="check"><input type="checkbox" checked={f.showLabel} onChange={e=>change({showLabel:e.target.checked})} />Show label on the curve</label>
- {!isQuadratic(f.expr)&&<label className="check"><input type="checkbox" checked={f.arrows} onChange={e=>change({arrows:e.target.checked})} />Arrowheads where the curve leaves the axes</label>}
  <div className="field"><span>Curve colour</span><ColorSwatches label="Curve colour" value={f.color??(editing?undefined:nextCurveColor(a))} onPick={c=>change({color:c})}/></div>
  <label className="check"><input type="checkbox" checked={f.areaOn} onChange={e=>change({areaOn:e.target.checked,...(e.target.checked&&!f.areaFrom&&!f.areaTo?{areaFrom:'0',areaTo:'1'}:{})})} />Shade the area under the curve</label>
  {f.areaOn&&<><div className="fields"><label className="field"><span>Area from</span><input dir="ltr" aria-label="Shaded area from" value={f.areaFrom} placeholder={ux!==1?'0.5 = ½π  ·  pi/2':''} onChange={e=>setF({...f,areaFrom:e.target.value})} onBlur={()=>{if(editing)change({});}} onKeyDown={exprKey} /></label><label className="field"><span>Area to</span><input dir="ltr" aria-label="Shaded area to" value={f.areaTo} placeholder={ux!==1?'0.5 = ½π  ·  pi/2':''} onChange={e=>setF({...f,areaTo:e.target.value})} onBlur={()=>{if(editing)change({});}} onKeyDown={exprKey} /></label></div><div className="field"><span>Area colour</span><ColorSwatches label="Area colour" value={f.areaColor} onPick={(h)=>change({areaColor:h??'#F9DDA4'})}/></div></>}
