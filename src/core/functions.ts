@@ -305,6 +305,18 @@ export function compiled(expr: string): Compiled {
   return c;
 }
 
+/** True for a quadratic y = ax²+bx+c (a≠0): equal second differences, not zero. Curves like this never get end arrowheads. */
+export function isQuadratic(expr: string): boolean {
+  try {
+    const f = compiled(expr).fn, h = 0.7, xs = [-2.1, -1.4, -0.7, 0, 0.7, 1.4, 2.1, 2.8];
+    const y = xs.map(f);
+    if (y.some((v) => !Number.isFinite(v))) return false;
+    const d2 = [0, 1, 2, 3, 4, 5].map((i) => y[i + 2] - 2 * y[i + 1] + y[i]);
+    const scale = Math.max(1, ...y.map(Math.abs));
+    return Math.abs(d2[0]) > 1e-6 * scale && d2.every((v) => Math.abs(v - d2[0]) < 1e-6 * scale) && h > 0;
+  } catch { return false; }
+}
+
 /** Visible pieces of the curve in axis coordinates (geometry). Domain `from`/`to` are tick values. */
 export function curveGeometry(fnDef: AxisFunction, params: Record<string, number>, axes?: AxesSettings): CurvePiece[] {
   const tx = tickOf(axes, 'x'), ty = tickOf(axes, 'y'), ux = unitX(axes);
