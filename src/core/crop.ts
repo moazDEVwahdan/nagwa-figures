@@ -144,7 +144,7 @@ function addAxesInk(add: (x: number, y: number) => void, data: SceneData, s: Sha
   };
   const coord = (p: AxisCoord) => '(' + [p.x, ...(a.dimension > 1 ? [p.y] : []), ...(a.dimension === 3 ? [p.z] : [])].map(number).join(lang === 'ar' ? '، ' : ', ') + ')';
   const zero = { x: 0, y: 0, z: 0 };
-  const arrowLen = ptToPx(AXIS_HEAD_PT.len), extra = arrowLen + stroke * 3;
+  const arrowLen = ptToPx(AXIS_HEAD_PT.len), extra = arrowLen;
   const nScale = axisNumberSize(a);
   for (const r of ranges(s.params, a.dimension)) {
     const p = P({ ...zero, [r.key]: r.min }), q = P({ ...zero, [r.key]: r.max });

@@ -17,7 +17,7 @@ export function AxesSvg({data,shape:s,lang,interactive,lockAll,tool}:{data:Scene
   const coord=(p:AxisCoord)=>'('+[p.x,...a.dimension>1?[p.y]:[],...a.dimension===3?[p.z]:[]].map(number).join(lang==='ar'?'، ':', ')+')';
   const grid=[],ticks=[],axisLines=[],arrows:ReactElement[]=[],texts=[];const zero={x:0,y:0,z:0},origin=P(zero);
   const nScale=axisNumberSize(a);
-  const arrowLen=ptToPx(AXIS_HEAD_PT.len),shaftEnd=stealthShaftEnd(),extra=arrowLen+stroke*3;
+  const arrowLen=ptToPx(AXIS_HEAD_PT.len),shaftEnd=stealthShaftEnd(),extra=arrowLen;
   const boundsPts=[...ranges(s.params,a.dimension).flatMap(r=>[P({...zero,[r.key]:r.min}),P({...zero,[r.key]:r.max})]),...a.points.map(p=>P(p.at))];
   const xs=boundsPts.map(p=>p.x),ys=boundsPts.map(p=>p.y);
   const head=(tip:Vec,u:Vec,id:string)=>{arrows.push(<polygon key={id} data-axis-arrow={id} points={stealthHead(tip,u).map(q=>`${q.x},${q.y}`).join(' ')} fill="#000"/>);};
