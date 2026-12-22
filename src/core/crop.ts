@@ -132,7 +132,7 @@ function addAxesInk(add: (x: number, y: number) => void, data: SceneData, s: Sha
   const a = s.axes!;
   const stroke = data.style.stroke, fs = labelSize(data, s, lang), ui = Math.min(data.canvas.w, data.canvas.h) / 900;
   const P = (p: AxisCoord) => toPx(data, toUnits(s, projectAxes(p, a)));
-  const nudge = (key: string): Vec => { const n = s.nudgeByLang?.[lang]?.[key] ?? s.nudge[key]; return { x: n?.x ?? 0, y: n?.y ?? 0 }; };
+  const nudge = (key: string): Vec => { if (key.startsWith('tick:')) return { x: 0, y: 0 }; const n = s.nudgeByLang?.[lang]?.[key] ?? s.nudge[key]; return { x: n?.x ?? 0, y: n?.y ?? 0 }; };
   const glyph = (key: string, pos: Vec, text: string, size: number) => { const n = nudge(key); addGlyph(add, { x: pos.x + n.x, y: pos.y + n.y }, text, size, lang, italic); };
   const number = (n: number) => { const abs = formatNumber(Math.abs(n)), digits = lang === 'ar' ? toArabicDigits(abs) : abs; if (n < -1e-8) return lang === 'ar' ? digits + '−' : '-' + abs; return lang === 'ar' ? digits : formatNumber(n); };
   const tickText = (n: number, key: 'x' | 'y' | 'z') => {
