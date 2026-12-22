@@ -1,4 +1,6 @@
 /** "Draw with AI": the user's own Claude (through a local bridge + the Claude CLI) turns an alt text into a BuildSpec. */
+import { MANUAL } from './aiManual';
+import { tryParsers } from './aiParsers';
 export const BRIDGE_URL = 'http://127.0.0.1:8787';
 
 export interface BridgeHealth { ok: boolean; bridge?: string; claude?: { found: boolean; version?: string; loggedIn: boolean; email?: string } }
@@ -19,47 +21,46 @@ export async function bridgeHealth(): Promise<BridgeHealth | null> {
   try { return await call('/health', undefined, 4000); } catch { return null; }
 }
 
-const SPEC_TYPE = `type PointRef = string | { shape: number; vertex: number };   // string = id of a spec point; shape = index in "shapes"
+const SPEC_TYPE = `type PointRef = string | { shape: number; vertex: number };   // string = id of a spec point; {shape,vertex} = vertex of shapes[shape]
 interface BuildSpec {
-  canvas?: { w: number; h: number };
-  shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
-  /** A point is EITHER fixed {x,y}, OR on a segment {ratio:{a,b,k}} = a + k(b-a) (k in 0..1 lies on it), OR {foot:{from,a,b}} = foot of the perpendicular from "from" onto line a-b. ratio/foot points move together with their shapes. */
-  points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; polar?: { from: PointRef; angle: number; dist: number }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
-  /** Circles through points already declared/built: through with 2 points = diameter ends, 3+ = the circle through them; or {center, through:[pt]}. */
-  circles?: ({ through: PointRef[] } | { center: PointRef; through: [PointRef] })[];
+  shapes?: {
+    def: string; params?: Record<string, number>; rotation?: number; scale?: number;
+    sides?: (string | number | null)[];            // length label per side; side i joins vertex i to vertex i+1
+    angleLabels?: (boolean | string | number | null)[]; // per vertex: true = measured value with an arc, number/string = that text
+    names?: string[];                              // vertex names, only if the description does not use A, B, C ...
+    hideRightMarks?: boolean;
+  }[];
+  points?: { id: string; name?: string; dot?: boolean; circled?: boolean; color?: string;
+    x?: number; y?: number;                        // fixed
+    ratio?: { a: PointRef; b: PointRef; k: number };  // a + k(b-a)
+    foot?: { from: PointRef; a: PointRef; b: PointRef }; // foot of the perpendicular from "from" onto line a-b
+    polar?: { from: PointRef; angle: number; dist: number }; // dist from "from" at angle degrees (CCW from +x, y up)
+  }[];
+  circles?: ({ through: PointRef[] } | { center: PointRef; through: [PointRef] })[]; // pinned circles: 2 points = diameter ends, 3+ = circle through them
+  tools?: { tool: string; picks?: { shape?: number; vertex?: number; side?: number; k?: number; point?: string; x?: number; y?: number }[]; opts?: Record<string, unknown> }[];
   lines?: { a: PointRef; b: PointRef; dashed?: boolean; arrow?: string; force?: boolean; color?: string; symbol?: string; vec?: boolean; heads?: 1 | 2; caps?: boolean; text?: string }[];
-  /** angles: at = the vertex, a and b = a point on each arm. */
-  angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[];
-  /** rights: [vertex, pointOnArm1, pointOnArm2]. The VERTEX COMES FIRST, e.g. right angle at B in triangle ABC is ["B","A","C"]. */
-  rights?: [PointRef, PointRef, PointRef][];
+  angles?: { at: PointRef; a: PointRef; b: PointRef; text?: string; color?: string; fill?: boolean; size?: number }[]; // at = the vertex
+  rights?: [PointRef, PointRef, PointRef][];       // [VERTEX, armPoint1, armPoint2] — the vertex is FIRST
+  note?: string;                                   // optional: what you could not draw
 }`;
 
-function systemPrompt(): string {
+function catalogueText(): string {
   const d = nagwa().describe();
-  const shapes = (d.shapes as any[]).map((s) => `${s.id} [${s.group}] ${s.label}: ${s.tip} params: ${(s.params as any[]).map((p) => `${p.key}(${p.label}, def ${p.def}, ${p.min}..${p.max})`).join(', ')}`).join('\n');
-  return `You are the drawing engine of Figure Studio, a tool that draws Arabic/English maths and physics figures for exam questions.
-The user gives a short description (an "alt text") of one figure. Reply with ONE JSON object that matches this TypeScript type, and nothing else (no prose, no code fence).
+  const shapes = (d.shapes as any[]).map((s) => `- ${s.id} (${s.group}; ${s.label}): ${s.tip}\n    params: ${(s.params as any[]).map((p) => `${p.key} = ${p.label}${p.options ? ' {' + p.options.map((o: any) => `${o.value}: ${o.label}`).join('; ') + '}' : ''} (default ${p.def}, ${p.min}..${p.max})`).join(' | ')}`).join('\n');
+  const tools = (d.tools as any[]).map((t) => `- ${t.id} (${t.label}): ${t.tip}\n    picks: ${(t.steps as string[]).join(', ')}${t.openEnded ? ' (any number)' : ''}`).join('\n');
+  const opts = Object.entries(d.toolOptions as Record<string, unknown>).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+  return `## Catalogue: shapes\n${shapes}\n\n## Catalogue: tools (use in "tools"; a pick is {shape:index,vertex} | {shape:index,side,k?} | {point:id} | {x,y})\n${tools}\n\nTool options (defaults; pass only what you change, in "opts"): ${opts}`;
+}
 
+function systemPrompt(): string {
+  return `You are the drawing engine of Figure Studio. The user gives a description (an "alt text") of one exam figure. Reply with ONE JSON object that matches the BuildSpec type below, and nothing else: no prose, no code fence. If the description cannot be drawn or contradicts itself, reply {"error":"short reason"}.
+
+${MANUAL}
+## The BuildSpec type
 ${SPEC_TYPE}
 
-Rules:
-- Prefer a catalogue shape (shapes[].def) over building from points and lines. Use its params for sizes; vertices are named automatically (A, B, C ...), and vertex i of a shape is the i-th vertex in that order (0-based).
-- Use "points" and "lines" only for things the catalogue lacks, or to add construction lines (altitude, median, extra segments) between existing vertices.
-- A figure made only of fixed x,y points cannot be moved or rotated as a whole in the app. So whenever the figure IS a catalogue shape (triangle, quadrilateral, circle...), build it with "shapes", and add extra points with ratio/foot referring to its vertices ({"shape":0,"vertex":1}), never with fixed x,y. Example: altitude from B to AC in a triangle shape: points:[{"id":"D","name":"D","foot":{"from":{"shape":0,"vertex":1},"a":{"shape":0,"vertex":0},"b":{"shape":0,"vertex":2}}}], lines:[{"a":{"shape":0,"vertex":1},"b":"D","dashed":true}].
-- A circle that must pass through or be centred on given points is NOT a catalogue circle shape: use "circles" (never a "circle" shape for such a circle). Put a point on that circle with a polar point from its centre.
-- Check the numbers before drawing. Compute what you can (Pythagoras, angle sums, similar triangles). If the description contradicts itself (e.g. a stated angle that does not match the stated sides), do NOT draw: return {"error":"what is inconsistent and what the correct value would be"}.
-- Side lengths of a catalogue shape are shown by its own labels; do not add lines just to carry a length unless needed. Tell the shape its sizes through params.
-- tri-right: its vertices are A(0), B(1), C(2); with rightAt=1 (the default) the right angle is at B, l1 is the leg BC and l2 is the leg AB. Other values of rightAt move the right angle to that vertex.
-- Never set "canvas"; the page sizes it.
-- Coordinates are scene units, y up, about 1 unit = 1 cm. Keep the whole figure within roughly 0..30 on each axis.
-- Add a right-angle mark ("rights") or an angle mark ("angles") ONLY for an angle the description explicitly names (e.g. "right angle at B", "angle ABC = 40°"). Never add marks the description does not state, even if something is implied (an altitude gets no right-angle mark unless the text asks for it).
-- Do not invent numbers that the description does not give. Use "text" on lines/angles only for values the description states.
-- If the description cannot be drawn with this spec, return {"error":"short reason"}.
-
-Catalogue (id [group] label: tip params):
-${shapes}
-
-Rules of the project: ${(d.rules as string[]).join(' ')}`;
+${catalogueText()}
+`;
 }
 
 function extractJson(text: string): any {
@@ -70,8 +71,6 @@ function extractJson(text: string): any {
   throw new Error('The answer had no JSON in it.');
 }
 
-/** Parsers-first hook: later this will return a spec for descriptions the built-in parsers recognise. */
-export function tryParsers(_text: string): object | null { return null; }
 
 /** One self-check: show Claude what was really drawn (measured) and let it correct the spec if it differs from the description. */
 async function verify(altText: string, spec: object, log: AiLog): Promise<object | null> {
@@ -94,8 +93,15 @@ async function verify(altText: string, spec: object, log: AiLog): Promise<object
 }
 
 export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promise<{ spec: object; source: 'parser' | 'ai' }> {
+  // 1. The tool's own reading first: fast, free and always the same for descriptions it fully understands.
   const fromParser = tryParsers(altText);
-  if (fromParser) { await nagwa().build(fromParser); return { spec: fromParser, source: 'parser' }; }
+  if (fromParser) {
+    try {
+      await nagwa().build(fromParser);
+      if ((await nagwa().check()).ok) { log('Drawn by the tool itself (no AI used).'); return { spec: fromParser, source: 'parser' }; }
+    } catch { /* fall through to the AI */ }
+    log('The tool could not draw this by itself, asking Claude…');
+  }
   const system = systemPrompt();
   let prompt = `Description:\n${altText.trim()}`;
   let lastErr = '';
@@ -109,6 +115,8 @@ export async function drawWithAi(altText: string, log: AiLog, tries = 3): Promis
     log(`Got a spec (${r.ms ? Math.round(r.ms / 1000) + ' s' : 'ok'}). Drawing…`);
     try {
       delete spec.canvas; // the page sizes the canvas itself
+      if (typeof spec.note === 'string' && spec.note) { log('Note from Claude: ' + spec.note); }
+      delete spec.note;
       await nagwa().build(spec);
       await nagwa().fit();
       const c = await nagwa().check();

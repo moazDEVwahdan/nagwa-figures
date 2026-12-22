@@ -16,11 +16,11 @@ import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 const PORT = Number(process.env.FIGURE_STUDIO_PORT || 8787);
 const HOST = '127.0.0.1';
 const TIMEOUT_MS = Number(process.env.FIGURE_STUDIO_TIMEOUT_MS || 180000);
-const MAX_BODY = 400 * 1024;
+const MAX_BODY = 1024 * 1024;
 
 const ALLOWED = [
   'https://moazdevwahdan.github.io',
@@ -65,7 +65,6 @@ function ask({ prompt, system, model }) {
     const bin = findClaude();
     if (!bin) return reject(Object.assign(new Error('Claude CLI was not found. Run the start command again.'), { code: 'no-claude' }));
     const args = ['-p', '--output-format', 'json', '--tools', '', '--no-session-persistence', '--disable-slash-commands'];
-    if (system) args.push('--system-prompt', system.slice(0, 6000));
     if (model && /^[a-z0-9][a-z0-9.\-\[\]]{1,40}$/i.test(model)) args.push('--model', model);
     const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'figure-studio-'));
     const t0 = Date.now();
@@ -87,7 +86,8 @@ function ask({ prompt, system, model }) {
       }
       resolve({ ok: true, text: String(j.result ?? ''), costUsd: j.total_cost_usd, ms: Date.now() - t0 });
     });
-    child.stdin.end(prompt);
+    // The long instructions travel on stdin with the request (a command line is limited to ~32k characters on Windows).
+    child.stdin.end((system ? '<instructions>\n' + String(system).slice(0, 120000) + '\n</instructions>\n\n' : '') + prompt);
   });
 }
 

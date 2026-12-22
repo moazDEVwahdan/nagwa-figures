@@ -7,6 +7,7 @@ import { fitScene, buildWorld } from './world';
 import { buildSvg, figureFiles, svgToPng } from './exportImage';
 import { cropScene } from './crop';
 import { loadProjectText, projectText } from './project';
+import { tryParsers } from './aiParsers';
 import type { ConLine, ConMark, ConPoint, Lang, PointDef, Ref, SceneData } from './types';
 import type { Target } from './tools';
 
@@ -77,7 +78,19 @@ const added = <T extends { id: string }>(before: Set<string>, now: T[]) => now.f
 export interface BuildSpec {
   canvas?: { w: number; h: number };
   /** Shapes from the catalogue (see describe()). Referenced by index in `lines`/`angles`/`rights`. */
-  shapes?: { def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number }[];
+  shapes?: {
+    def: string; params?: Record<string, number>; rotation?: number; offset?: { x: number; y: number }; scale?: number;
+    /** Length label per side (side i joins vertex i to vertex i+1): a number shows "6 cm", a string is shown as written, null/"" leaves it hidden. */
+    sides?: (string | number | null)[];
+    /** Angle label per vertex: true = the measured value with an arc, a number/string = that text with an arc, false/null = none. */
+    angleLabels?: (boolean | string | number | null)[];
+    /** Vertex names (English; Arabic letters follow automatically), e.g. ["P","Q","R"]. */
+    names?: string[];
+    /** Hide the small right-angle squares the shape draws itself. */
+    hideRightMarks?: boolean;
+  }[];
+  /** Construction tools to run after everything above, in order (same ids and picks as runTool; a pick's "shape" may be an index in `shapes`). */
+  tools?: { tool: string; picks?: { shape?: number | string; vertex?: number; side?: number; k?: number; point?: string; x?: number; y?: number }[]; opts?: Record<string, unknown> }[];
   /** Free named points in scene units (y up). */
   /** A point is EITHER fixed (x,y), OR polar (from + dist at angle degrees CCW from +x; use it for a point ON a circle: from = the centre, dist = the radius), OR on a segment (ratio: a + k(b-a); k 0..1 is on it, outside is on the extension), OR the foot of the perpendicular from `from` on line a-b (foot). ratio/foot points follow the shapes they refer to. */
   points?: { id: string; x?: number; y?: number; ratio?: { a: PointRef; b: PointRef; k: number }; foot?: { from: PointRef; a: PointRef; b: PointRef }; polar?: { from: PointRef; angle: number; dist: number }; name?: string; nameAr?: string; dot?: boolean; circled?: boolean; color?: string }[];
@@ -110,6 +123,17 @@ async function build(spec: BuildSpec) {
     if (sh.rotation !== undefined) patch.rotation = sh.rotation;
     if (sh.offset) patch.offset = sh.offset;
     if (sh.scale !== undefined) { if (!(sh.scale > 0)) fail(`shapes[${i}].scale must be > 0.`); patch.scale = sh.scale; }
+    if (sh.sides) {
+      patch.sides = s.sides.map((x, k) => { const v = sh.sides![k]; return v === undefined || v === null || v === '' ? x : { text: String(v), unit: typeof v === 'number' }; });
+    }
+    if (sh.angleLabels) {
+      patch.angles = s.angles.map((x, k) => { const v = sh.angleLabels![k]; return v === undefined || v === null || v === false ? x : v === true ? { show: true, text: '', arc: true } : { show: true, text: String(v), arc: true }; });
+    }
+    if (sh.names) {
+      if (sh.names.some((q) => typeof q !== 'string' || !q)) fail(`shapes[${i}].names must be non-empty strings.`);
+      patch.names = s.names.map((x, k) => sh.names![k] ?? x);
+    }
+    if (sh.hideRightMarks) patch.showRightMarks = false;
     if (Object.keys(patch).length) g().patchShape(s.id, patch);
   }
   const ptIds = new Set((spec.points ?? []).map((p) => p.id));
@@ -132,6 +156,10 @@ async function build(spec: BuildSpec) {
     ...(spec.rights ?? []).map((r, i) => ({ id: 'r' + i, kind: 'right', at: ref(r[0]), a: ref(r[1]), b: ref(r[2]) })),
   ] as unknown as ConMark[];
   useStore.setState({ points: [...g().points, ...points], lines: [...g().lines, ...lines], marks: [...g().marks, ...marks], selectedId: null });
+  for (const [i, t] of (spec.tools ?? []).entries()) {
+    const picks = (t.picks ?? []).map((q) => ({ ...q, shape: typeof q.shape === 'number' ? (made[q.shape] ?? fail(`tools[${i}]: shape index ${q.shape} does not exist.`)) : q.shape }));
+    await runTool(t.tool, picks as PickSpec[], (t.opts ?? {}) as Partial<ToolOpts>);
+  }
   if (spec.circles?.length) {
     const w = buildWorld(scene());
     const pos = (r: PointRef) => w.ref(ref(r)) ?? fail('a circle refers to a point that cannot be placed.');
@@ -301,6 +329,7 @@ export function installAgentApi() {
       return brief(g().shapes.find((x) => x.id === shapeId)!);
     },
     runTool,
+    parseAlt: (text: string) => tryParsers(String(text)),
     measure: () => { const s = g(); const data = { canvas: s.canvas, shapes: s.shapes, points: s.points, lines: s.lines, marks: s.marks, style: s.style, viewScale: s.viewScale }; return { ratio: ratioOf(data), rows: measureScene(data).map((m) => ({ kind: m.kind, what: m.what, value: Math.round(m.value * 100) / 100, ...(m.drawn !== undefined ? { drawn: Math.round(m.drawn * 100) / 100 } : {}) })) }; },
     check,
     export: exportFiles,
